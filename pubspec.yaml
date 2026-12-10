@@ -1,0 +1,53 @@
+name: core
+description: >-
+  Implementations of the Foundations contracts, and the bootstrap that starts
+  the App Shell and every micro app's example.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.47.0"
+
+# Runtime dependencies are limited to this list (contracts/public-surface.md).
+# No vendor SDK, micro app, App Shell, or state-management adapter
+# (test/architecture/dependency_rules_test.dart).
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  # Core implements one Foundations release, pinned by its git tag. Until the
+  # tag exists, the git-ignored pubspec_overrides.yaml points to ../foundations.
+  foundations:
+    git:
+      url: https://github.com/EugenioTesio/modular-flutter-app-foundations.git
+      ref: v0.5.0
+  go_router: ^18.1.5
+  dio: ^5.11.1
+  shared_preferences: ^2.5.6
+  flutter_secure_storage: ^11.2.0
+  permission_handler: ^13.0.2
+  geolocator: ^14.1.2
+  package_info_plus: ^10.2.2
+  clock: ^1.1.3
+  # Core implements Foundations' InjectorAbstraction over get_it and installs it
+  # as Injector.I (contracts/dependency-injection.md).
+  get_it: ^9.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  fake_async: ^1.3.3
+  yaml: ^3.1.4
+  # The adapter conformance suite and the adapters the hosts use (FR-073).
+  switchable_state_test: ^0.2.0
+  switchable_state_riverpod: ^0.2.0
+  switchable_state_bloc: ^0.2.0
+  # Platform interfaces for the in-memory plugin doubles in test/support/.
+  shared_preferences_platform_interface: ^2.4.2
+  flutter_secure_storage_platform_interface: ^2.1.1
+  permission_handler_platform_interface: ^4.5.0
+  geolocator_platform_interface: ^4.4.1
+  plugin_platform_interface: ^2.1.8
