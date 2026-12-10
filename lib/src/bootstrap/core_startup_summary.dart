@@ -76,6 +76,8 @@ abstract final class CoreStartupSummary {
             'app info: ${replaced(staged.get<AppInfo>(), 'platform')}',
           ].join(' | '),
           'micro apps: ${microAppIds.join(', ')}',
+          if (configuration.stubs.isNotEmpty)
+            'stubs: ${configuration.stubs.map((stub) => '${stub.type.name} ${stub.url}').join(', ')}',
         ],
       ),
     );

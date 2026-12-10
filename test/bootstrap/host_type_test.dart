@@ -5,6 +5,7 @@
 // App Shell, they have no effect and print a warning.
 import 'package:core/core.dart';
 import 'package:core/src/implementations/permissions/core_platform_device_permissions.dart';
+import 'package:core/src/implementations/permissions/micro_app_device_permissions.dart';
 import 'package:core/src/implementations/storage/core_platform_key_value_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -98,7 +99,11 @@ void main() {
       );
       expect(
         accounts.context.devicePermissions,
-        isA<CorePlatformDevicePermissions>(),
+        isA<MicroAppDevicePermissions>().having(
+          (permissions) => permissions.inner,
+          'inner',
+          isA<CorePlatformDevicePermissions>(),
+        ),
       );
     });
 

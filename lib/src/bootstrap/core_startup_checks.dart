@@ -1,3 +1,5 @@
+import 'package:foundations/foundations.dart';
+
 import '../exceptions/core_startup_exception.dart';
 import 'core_configuration.dart';
 
@@ -21,6 +23,14 @@ abstract final class CoreStartupChecks {
         CoreStartupProblem(
           type: CoreStartupProblemType.missingEnvironmentValues,
           message: 'no environment values for ${environment.name}',
+        ),
+      if (environment == AppInfoEnvironment.production &&
+          configuration.stubs.isNotEmpty)
+        CoreStartupProblem(
+          type: CoreStartupProblemType.stubInProduction,
+          message:
+              'the production environment has stub endpoints: '
+              '${configuration.stubs.map((stub) => stub.url).join(', ')}',
         ),
       for (final MapEntry(key: name, value: values)
           in configuration.environmentValues.entries)

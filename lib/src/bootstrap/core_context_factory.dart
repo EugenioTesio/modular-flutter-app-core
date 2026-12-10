@@ -1,7 +1,9 @@
 import 'package:foundations/foundations.dart';
 
+import '../console/core_console.dart';
 import '../implementations/api/core_api_client.dart';
 import '../implementations/inter_module/core_inter_module_facade.dart';
+import '../implementations/permissions/micro_app_device_permissions.dart';
 import '../implementations/routing/core_navigator.dart';
 import '../implementations/storage/core_scoped_key_value_store.dart';
 import '../implementations/telemetry/micro_app_telemetry.dart';
@@ -27,6 +29,9 @@ import 'core_services.dart';
 ///   id and a failing implementation never fails the micro app.
 /// * Both stores are built per micro app over the staged or Core's backing
 ///   store, and each accepts only the keys that micro app declared.
+/// * The stores and the device permissions log their calls to Core's
+///   console, named after the micro app, whichever implementation is in
+///   use.
 final class CoreContextFactory {
   /// Creates the factory.
   ///
@@ -47,6 +52,7 @@ final class CoreContextFactory {
   /// them before the micro apps start.
   MicroAppContext contextFor(MicroApp microApp) {
     final services = Injector.I.get<CoreServices>()!;
+    final console = Injector.I.get<CoreConsole>();
     final id = microApp.id;
     final declaredKeys = microApp.storedKeys;
     T? replaced<T extends Object>() =>
@@ -74,16 +80,23 @@ final class CoreContextFactory {
       keyValueStore: CoreScopedKeyValueStore(
         backing: replaced<KeyValueStore>() ?? services.keyValueStore,
         declaredKeys: declaredKeys,
+        owner: id,
+        console: console,
       ),
       secureKeyValueStore: CoreScopedSecureKeyValueStore(
         backing:
             replaced<SecureKeyValueStore>() ?? services.secureKeyValueStore,
         declaredKeys: declaredKeys,
+        owner: id,
+        console: console,
       ),
       navigator: replaced<AppNavigator>() ?? CoreNavigator(microAppId: id),
       session: replaced<SessionContext>() ?? services.session,
-      devicePermissions:
-          replaced<DevicePermissions>() ?? services.devicePermissions,
+      devicePermissions: MicroAppDevicePermissions(
+        inner: replaced<DevicePermissions>() ?? services.devicePermissions,
+        owner: id,
+        console: console,
+      ),
       appInfo: replaced<AppInfo>() ?? services.appInfo,
     );
   }

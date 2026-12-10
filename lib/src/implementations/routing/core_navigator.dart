@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:foundations/foundations.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../console/core_console.dart';
+import '../../console/core_console_line.dart';
 
 /// Shared navigation over Core's one [GoRouter].
 ///
@@ -12,15 +17,44 @@ import 'package:go_router/go_router.dart';
 /// * Every screen that closes completes its opener: `pop` through
 ///   go_router, and `go`, `replace`, and `popUntil` here, because go_router
 ///   drops the screens they close without completing their openers.
+/// * A pushed screen that anything else closes, such as a guard redirect or
+///   a deep link, completes its opener with [RouteCancelled] once the
+///   router reports the new stack.
+/// * [dispose] stops following the router; call it before the router is
+///   disposed.
 final class CoreRouterNavigation {
-  /// Creates the navigation over [router].
+  /// Creates the navigation over [router], and starts following its stack.
   ///
   /// Parameters:
   /// * [router] - Core's router.
-  CoreRouterNavigation(this.router);
+  CoreRouterNavigation(this.router) {
+    _open = _openCompleters();
+    router.routerDelegate.addListener(_cancelDroppedScreens);
+  }
 
   /// Core's router.
   final GoRouter router;
+
+  Set<Completer<Object?>> _open = {};
+
+  /// Stops following the router's stack. Calling it again does nothing.
+  void dispose() {
+    router.routerDelegate.removeListener(_cancelDroppedScreens);
+    _open = {};
+  }
+
+  Set<Completer<Object?>> _openCompleters() => {
+    for (final screen in _screens.whereType<ImperativeRouteMatch>())
+      screen.completer,
+  };
+
+  void _cancelDroppedScreens() {
+    final open = _openCompleters();
+    for (final completer in _open.difference(open)) {
+      if (!completer.isCompleted) completer.complete();
+    }
+    _open = open;
+  }
 
   /// Paths of the screens on the stack, bottom first, without query
   /// strings. A route group adds no entry of its own.
@@ -31,8 +65,23 @@ final class CoreRouterNavigation {
   /// Full path pattern of the top screen, such as
   /// `/accounts/details/:accountId`, or `null` when nothing is shown.
   String? get topRoutePattern {
-    final screens = _screens;
-    return screens.isEmpty ? null : screens.last.route.path;
+    final patterns = screenPatterns;
+    return patterns.isEmpty ? null : patterns.last;
+  }
+
+  /// Full path patterns of the stack's top screens, bottom first: the
+  /// screen that `go` opened, then each pushed screen.
+  ///
+  /// The screens under the one `go` opened are its ancestors, which a route
+  /// pattern already covers, so they add no entry.
+  List<String> get screenPatterns {
+    final stack = router.routerDelegate.currentConfiguration;
+    if (stack.isEmpty) return const [];
+    return [
+      if (stack.fullPath.isNotEmpty) stack.fullPath,
+      for (final screen in _screens.whereType<ImperativeRouteMatch>())
+        screen.matches.fullPath,
+    ];
   }
 
   List<RouteMatch> get _screens =>
@@ -135,8 +184,12 @@ final class CoreRouterNavigation {
   ///
   /// Parameters:
   /// * [result] - Optional result for the opener; `null` means cancelled.
-  void pop({Map<String, Object>? result}) {
-    if (router.canPop()) router.pop(result);
+  ///
+  /// Returns whether a screen closed.
+  bool pop({Map<String, Object>? result}) {
+    if (!router.canPop()) return false;
+    router.pop(result);
+    return true;
   }
 
   /// Closes every screen above the last one at [path].
@@ -169,20 +222,27 @@ final class CoreRouterNavigation {
 /// Use this only inside Core: it reads the shared [CoreRouterNavigation]
 /// that Core registers in `Injector.I` once the router exists.
 ///
-/// Built-in: Core builds one per micro app. The id is for diagnostics only:
-/// every micro app moves through the same stack.
+/// Built-in: Core builds one per micro app. Every micro app moves through
+/// the same stack; the id names the caller in the console.
+///
+/// Each call logs one `navigation` record with its path, its masked body or
+/// result, and its outcome. A push or a replace logs when its screen
+/// closes, because that is when its outcome is known.
 final class CoreNavigator implements AppNavigator {
   /// Creates a micro app's navigator.
   ///
   /// Parameters:
   /// * [microAppId] - The micro app's id, or `null` for the host.
   ///
+  /// Reads the console from `Injector.I` once; without one it logs nothing.
   /// Core builds the router after the micro apps initialize, so a micro app
   /// that navigates during `initialize` fails with a [StateError].
-  const CoreNavigator({this.microAppId});
+  CoreNavigator({this.microAppId}) : _console = Injector.I.get<CoreConsole>();
 
   /// Optional id of the micro app this navigator belongs to.
   final String? microAppId;
+
+  final CoreConsole? _console;
 
   // The shared navigation, read on every call because it exists only once
   // the router is built.
@@ -194,24 +254,72 @@ final class CoreNavigator implements AppNavigator {
   Future<Result<NavigationResult, NavigationException>> push(
     String path, {
     Map<String, Object> body = const {},
-  }) => _navigation.push(path, body: body);
+  }) async =>
+      _logged('push', path, body, await _navigation.push(path, body: body));
 
   @override
   Result<void, NavigationException> go(
     String path, {
     Map<String, Object> body = const {},
-  }) => _navigation.go(path, body: body);
+  }) => _logged('go', path, body, _navigation.go(path, body: body));
 
   @override
   Future<Result<NavigationResult, NavigationException>> replace(
     String path, {
     Map<String, Object> body = const {},
-  }) => _navigation.replace(path, body: body);
+  }) async => _logged(
+    'replace',
+    path,
+    body,
+    await _navigation.replace(path, body: body),
+  );
 
   @override
-  void pop({Map<String, Object>? result}) => _navigation.pop(result: result);
+  void pop({Map<String, Object>? result}) {
+    final closed = _navigation.pop(result: result);
+    _emit(
+      [
+        'pop',
+        if (result != null) 'result: ${CoreConsole.describeBody(result)}',
+        '-> ${closed ? 'closed' : 'nothing to close'}',
+      ].join(' '),
+    );
+  }
 
   @override
   Result<void, NavigationException> popUntil(String path) =>
-      _navigation.popUntil(path);
+      _logged('popUntil', path, const {}, _navigation.popUntil(path));
+
+  Result<T, NavigationException> _logged<T>(
+    String operation,
+    String path,
+    Map<String, Object> body,
+    Result<T, NavigationException> result,
+  ) {
+    final outcome = switch (result) {
+      Ok(value: RouteCompleted(:final result)) =>
+        'completed ${CoreConsole.describeBody(result)}',
+      Ok(value: RouteCancelled()) => 'cancelled',
+      Ok() => 'ok',
+      Err(exception: RouteNotFoundException()) => 'not found',
+    };
+    _emit(
+      [
+        operation,
+        path,
+        if (body.isNotEmpty) 'body: ${CoreConsole.describeBody(body)}',
+        '-> $outcome',
+      ].join(' '),
+    );
+    return result;
+  }
+
+  void _emit(String details) => _console?.emit(
+    CoreConsoleLine(
+      tag: CoreConsoleTag.navigation,
+      owner: microAppId ?? CoreConsoleLine.hostOwner,
+      direction: CoreConsoleDirection.sent,
+      details: details,
+    ),
+  );
 }

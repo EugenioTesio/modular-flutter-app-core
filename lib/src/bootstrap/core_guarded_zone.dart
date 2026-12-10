@@ -9,25 +9,32 @@ import 'dart:async';
 ///   zone, so a caller in another zone receives the result.
 /// * Errors that nothing caught go to the handler, which hands them to
 ///   crash reporting, also while the startup still runs.
-/// * Printed lines pass through unchanged.
+/// * Printed lines, from `print` or `debugPrint` by any code inside the
+///   zone, pass through unchanged, unless the zone drops them all, as in a
+///   release build of the production environment.
 abstract final class CoreGuardedZone {
   /// Runs [body] in a new guarded zone, and returns its result.
   ///
   /// Parameters:
   /// * [body] - The startup, run inside the zone.
   /// * [onUncaught] - Function that receives each error nothing caught.
+  /// * [dropsPrints] - Optional flag that drops every printed line; defaults
+  ///   to `false`.
   ///
   /// Fails only with what [body] fails with before it completes.
   static Future<T> run<T>(
     Future<T> Function() body, {
     required void Function(Object error, StackTrace stackTrace) onUncaught,
+    bool dropsPrints = false,
   }) {
     final result = Completer<T>();
     runZonedGuarded(
       () => body().then(result.complete, onError: result.completeError),
       onUncaught,
       zoneSpecification: ZoneSpecification(
-        print: (self, parent, zone, line) => parent.print(zone, line),
+        print: (self, parent, zone, line) {
+          if (!dropsPrints) parent.print(zone, line);
+        },
       ),
     );
     return result.future;

@@ -1,11 +1,16 @@
 import 'package:flutter/widgets.dart';
 import 'package:foundations/foundations.dart';
 
+import '../../exceptions/core_endpoint_registration_closed_exception.dart';
+
 /// Registration of one data endpoint: its declaration and its handler.
 typedef CoreInterModuleDataRegistration = ({
   InterModuleEndpoint endpoint,
   InterModuleHandler handler,
 });
+
+/// Address of an endpoint in one registry: its type and its URL.
+typedef CoreInterModuleAddress = (EndpointType type, String url);
 
 /// Registration of one widget endpoint: its declaration and its factory.
 typedef CoreInterModuleWidgetRegistration = ({
@@ -27,7 +32,51 @@ typedef CoreInterModuleWidgetRegistration = ({
 ///   calls the provider. A provider that throws gives 500 with no details.
 /// * Required parameters come from the provider's declaration, never the
 ///   caller's.
+/// * A provider that throws is handed to the dispatch's `onException`, so
+///   the facade can report it to the endpoint's owner.
+/// * Once [close] runs, every registration throws
+///   [CoreEndpointRegistrationClosedException] and changes nothing.
 final class CoreInterModuleRegistry {
+  /// Creates an empty registry.
+  ///
+  /// Parameters:
+  /// * [owners] - Optional micro app id that owns each address; an address
+  ///   missing here belongs to the host. Defaults to none.
+  /// * [stubs] - Optional addresses that a stub answers; defaults to none.
+  CoreInterModuleRegistry({this.owners = const {}, this.stubs = const {}});
+
+  /// Micro app id that owns each address; an address missing here belongs
+  /// to the host.
+  final Map<CoreInterModuleAddress, String> owners;
+
+  /// Addresses that a stub answers.
+  final Set<CoreInterModuleAddress> stubs;
+
+  bool _isClosed = false;
+
+  /// Whether registration has ended.
+  bool get isClosed => _isClosed;
+
+  /// Ends registration: every later [registerData] and [registerWidget]
+  /// throws [CoreEndpointRegistrationClosedException]. Calling it again does
+  /// nothing.
+  void close() => _isClosed = true;
+
+  /// Returns the micro app id that owns [url] of [type], or `null` for the
+  /// host.
+  ///
+  /// Parameters:
+  /// * [type] - The registry the address is in.
+  /// * [url] - The address.
+  String? ownerOf(EndpointType type, String url) => owners[(type, url)];
+
+  /// Whether a stub answers [url] of [type].
+  ///
+  /// Parameters:
+  /// * [type] - The registry the address is in.
+  /// * [url] - The address.
+  bool isStub(EndpointType type, String url) => stubs.contains((type, url));
+
   final Map<String, CoreInterModuleDataRegistration> _data = {};
   final Map<String, CoreInterModuleWidgetRegistration> _widgets = {};
 
@@ -37,9 +86,11 @@ final class CoreInterModuleRegistry {
   /// * [endpoint] - The provider's declaration, with its required parameters.
   /// * [handler] - Function that answers each call.
   ///
-  /// Throws [DuplicateEndpointException] when the address is already
-  /// registered as a data endpoint.
+  /// Throws [CoreEndpointRegistrationClosedException] after [close], and
+  /// [DuplicateEndpointException] when the address is already registered as
+  /// a data endpoint.
   void registerData(InterModuleEndpoint endpoint, InterModuleHandler handler) {
+    _checkOpen(endpoint.url, EndpointType.data);
     if (_data.containsKey(endpoint.url)) {
       throw DuplicateEndpointException(
         url: endpoint.url,
@@ -55,12 +106,14 @@ final class CoreInterModuleRegistry {
   /// * [endpoint] - The provider's declaration, with its required parameters.
   /// * [factory] - Function that builds the widget for each call.
   ///
-  /// Throws [DuplicateEndpointException] when the address is already
-  /// registered as a widget endpoint.
+  /// Throws [CoreEndpointRegistrationClosedException] after [close], and
+  /// [DuplicateEndpointException] when the address is already registered as
+  /// a widget endpoint.
   void registerWidget(
     InterModuleEndpoint endpoint,
     InterModuleWidgetFactory factory,
   ) {
+    _checkOpen(endpoint.url, EndpointType.widget);
     if (_widgets.containsKey(endpoint.url)) {
       throw DuplicateEndpointException(
         url: endpoint.url,
@@ -81,16 +134,25 @@ final class CoreInterModuleRegistry {
     EndpointType.widget => _widgets.containsKey(url),
   };
 
+  void _checkOpen(String url, EndpointType type) {
+    if (_isClosed) {
+      throw CoreEndpointRegistrationClosedException(url: url, type: type);
+    }
+  }
+
   /// Dispatches a data call.
   ///
   /// Parameters:
   /// * [call] - The caller's endpoint: the address and the parameters.
+  /// * [onException] - Optional function that receives what a provider
+  ///   threw.
   ///
   /// Returns the provider's response, or an error response with status 404,
   /// 400, or 500. Never throws.
   Future<InterModuleCommunicationResponse<Map<String, Object?>>> request(
-    InterModuleEndpoint call,
-  ) async {
+    InterModuleEndpoint call, {
+    void Function(Object error, StackTrace stackTrace)? onException,
+  }) async {
     final registration = _data[call.url];
     if (registration == null) return notRegistered();
     if (isMissingRequired(registration.endpoint, call.parameters)) {
@@ -98,7 +160,8 @@ final class CoreInterModuleRegistry {
     }
     try {
       return await registration.handler(call.parameters);
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      onException?.call(error, stackTrace);
       return internalError();
     }
   }
@@ -107,10 +170,15 @@ final class CoreInterModuleRegistry {
   ///
   /// Parameters:
   /// * [call] - The caller's endpoint: the address and the parameters.
+  /// * [onException] - Optional function that receives what a provider
+  ///   threw.
   ///
   /// Returns the provider's response, or an error response with status 404,
   /// 400, or 500. Never throws.
-  InterModuleCommunicationResponse<Widget> getWidget(InterModuleEndpoint call) {
+  InterModuleCommunicationResponse<Widget> getWidget(
+    InterModuleEndpoint call, {
+    void Function(Object error, StackTrace stackTrace)? onException,
+  }) {
     final registration = _widgets[call.url];
     if (registration == null) return notRegistered();
     if (isMissingRequired(registration.endpoint, call.parameters)) {
@@ -118,7 +186,8 @@ final class CoreInterModuleRegistry {
     }
     try {
       return registration.factory(call.parameters);
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      onException?.call(error, stackTrace);
       return internalError();
     }
   }

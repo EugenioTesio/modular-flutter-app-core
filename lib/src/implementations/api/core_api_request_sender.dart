@@ -5,18 +5,24 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:foundations/foundations.dart';
 
+import '../../console/core_console.dart';
+import '../../console/core_console_line.dart';
 import 'core_api_exception_classifier.dart';
 import 'core_api_interceptor.dart';
 import 'core_api_transport.dart';
 import 'core_api_header.dart';
 
 /// Sender that every call of Core's API client goes through, in order:
-/// validate, resolve, API headers, interceptors, send, classify, and the
-/// 401 rule.
+/// validate, resolve, API headers, interceptors, send, classify, the 401
+/// rule, and the console records.
 ///
 /// Built-in: Core creates one per bootstrap and shares it between the
 /// per-caller clients. It never throws: every outcome is an [ApiResponse] or
 /// an [ApiException].
+///
+/// Each call logs a `network` request record and an outcome record that
+/// share a call id. Credential headers, API headers, headers an interceptor
+/// set, and credential body fields are masked, and long bodies are cut.
 final class CoreApiRequestSender {
   /// Creates a request sender.
   ///
@@ -28,6 +34,8 @@ final class CoreApiRequestSender {
   /// * [interceptors] - Optional interceptors the host runs before each call.
   /// * [onWarning] - Optional function that receives each warning, such as a
   ///   skipped API header; never given a header's value.
+  /// * [console] - Optional console that receives the `network` records;
+  ///   `null` logs nothing.
   CoreApiRequestSender({
     required this.transport,
     required this.baseUrl,
@@ -35,6 +43,7 @@ final class CoreApiRequestSender {
     this.apiHeaders = const [],
     this.interceptors = const [],
     this.onWarning,
+    this.console,
   });
 
   /// Transport that carries the calls.
@@ -56,6 +65,9 @@ final class CoreApiRequestSender {
   /// Optional function that receives each warning.
   final void Function(String message)? onWarning;
 
+  /// Optional console that receives the `network` records.
+  final CoreConsole? console;
+
   static const _formContentType = 'application/x-www-form-urlencoded';
 
   static RegExp get _headerName => RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
@@ -73,6 +85,22 @@ final class CoreApiRequestSender {
     ApiRequest request, {
     String? owner,
   }) async {
+    final records = _CoreNetworkRecords(
+      console: console,
+      request: request,
+      owner: owner,
+      apiHeaderNames: {for (final header in apiHeaders) header.name},
+    );
+    final result = await _send(request, owner, records);
+    records.outcome(result);
+    return result;
+  }
+
+  Future<Result<ApiResponse, ApiException>> _send(
+    ApiRequest request,
+    String? owner,
+    _CoreNetworkRecords records,
+  ) async {
     try {
       final body = validate(request);
       if (body == null) {
@@ -86,6 +114,7 @@ final class CoreApiRequestSender {
         body.value,
         owner,
         cancelToken,
+        records,
       ).timeout(
         callTimeout,
         onTimeout: () {
@@ -104,6 +133,7 @@ final class CoreApiRequestSender {
     Object? body,
     String? owner,
     CancelToken cancelToken,
+    _CoreNetworkRecords records,
   ) async {
     final call = CoreApiCall(
       method: request.method,
@@ -115,6 +145,7 @@ final class CoreApiRequestSender {
       call.headers['Content-Type'] = 'application/json';
     }
     await _applyApiHeaders(call);
+    final beforeInterceptors = Map.of(call.headers);
     for (final interceptor in interceptors) {
       final Result<void, ApiException> outcome;
       try {
@@ -127,6 +158,13 @@ final class CoreApiRequestSender {
       }
       if (outcome case Err(:final exception)) return Err(exception);
     }
+    records.sent(
+      call.headers,
+      maskedNames: {
+        for (final MapEntry(:key, :value) in call.headers.entries)
+          if (beforeInterceptors[key] != value) key,
+      },
+    );
     final CoreApiTransportAnswer answer;
     try {
       answer = await transport.send(
@@ -277,4 +315,81 @@ final class CoreApiRequestSender {
     }
     return bytes;
   }
+}
+
+/// The `network` records of one call: the request, logged once, and the
+/// outcome.
+final class _CoreNetworkRecords {
+  _CoreNetworkRecords({
+    required this.console,
+    required this.request,
+    required this.owner,
+    required this.apiHeaderNames,
+  }) : callId = console?.nextCallId();
+
+  final CoreConsole? console;
+  final ApiRequest request;
+  final String? owner;
+  final Set<String> apiHeaderNames;
+  final int? callId;
+  final Stopwatch _stopwatch = Stopwatch()..start();
+  bool _sent = false;
+
+  /// Logs the request record, once, with [headers] as they are sent.
+  void sent(Map<String, String> headers, {Set<String> maskedNames = const {}}) {
+    if (_sent) return;
+    _sent = true;
+    final details = StringBuffer(
+      '${request.method.name.toUpperCase()} '
+      '${request.path}',
+    );
+    if (request.queryParams.isNotEmpty) {
+      details.write(' query: ${CoreConsole.describeBody(request.queryParams)}');
+    }
+    if (headers.isNotEmpty) {
+      final described = CoreConsole.describeHeaders(
+        headers,
+        apiHeaderNames: {...apiHeaderNames, ...maskedNames},
+      );
+      details.write(' headers: $described');
+    }
+    if (request.body != null) {
+      details.write(' body: ${CoreConsole.describeBody(request.body)}');
+    }
+    _emit(CoreConsoleDirection.sent, details.toString());
+  }
+
+  /// Logs the outcome record, after the request record when the call
+  /// stopped before it was sent.
+  void outcome(Result<ApiResponse, ApiException> result) {
+    sent(request.headers);
+    final ms = _stopwatch.elapsedMilliseconds;
+    final (label, body) = switch (result) {
+      Ok(value: final response) => ('${response.statusCode}', response.body),
+      Err(:final exception) => (
+        exception.statusCode != null &&
+                exception.type != ApiExceptionType.invalidResponse
+            ? '${exception.statusCode}'
+            : exception.type.name,
+        exception.body,
+      ),
+    };
+    final details = StringBuffer('$label in $ms ms');
+    if (body != null) details.write(' body: ${_describeBody(body)}');
+    _emit(CoreConsoleDirection.received, details.toString());
+  }
+
+  static String _describeBody(Object body) => body is Uint8List
+      ? '<${body.length} bytes>'
+      : CoreConsole.describeBody(body);
+
+  void _emit(CoreConsoleDirection direction, String details) => console?.emit(
+    CoreConsoleLine(
+      tag: CoreConsoleTag.network,
+      owner: owner ?? CoreConsoleLine.hostOwner,
+      callId: callId,
+      direction: direction,
+      details: details,
+    ),
+  );
 }

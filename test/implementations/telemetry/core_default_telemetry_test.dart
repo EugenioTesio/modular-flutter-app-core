@@ -1,15 +1,254 @@
 // Feature: Core's default analytics, crash reporter, and logger implement the
 // Foundations contracts, log one masked record per call through
-// dart:developer, publish each call on a stream, and send nothing anywhere.
+// dart:developer, publish each call on a stream, and send nothing anywhere
+// (FR-021–FR-024, FR-096; contracts/console-lines.md "Records by tag").
+import 'dart:async';
+
 import 'package:core/core.dart';
 import 'package:core/src/implementations/telemetry/core_telemetry_log.dart';
 import 'package:core/src/implementations/telemetry/micro_app_telemetry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/core_test_host.dart';
+import '../../support/platform_fakes.dart';
+import '../../support/recording_telemetry.dart';
+import '../../support/sample_micro_apps/accounts_sample.dart';
+import '../../support/sample_micro_apps/transfers_sample.dart';
+
 const _jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.c2lnbmF0dXJlLXNlY3JldA';
 
+/// Tags of the records that only the telemetry defaults log.
+const _telemetryTags = ['[analytics]', '[crash]', '[log]', '[flags]'];
+
+/// A full bootstrap over the sample micro apps, with the telemetry records
+/// collected through [CoreTelemetryLog.sinkKey].
+final class _Run {
+  final List<String> telemetry = [];
+  final List<String> console = [];
+  late AccountsSample accounts;
+
+  /// Starts Core with [configure] applied to the test host's
+  /// configuration, then runs [body], all inside the zone that holds the
+  /// telemetry sink. Records logged during startup, such as the container's
+  /// own log entries, are dropped before [body] runs.
+  Future<void> start(
+    WidgetTester tester, {
+    required CoreConfiguration Function(CoreConfiguration) configure,
+    required Future<void> Function() body,
+  }) => runZoned(() async {
+    PlatformFakes.install();
+    accounts = AccountsSample();
+    await CoreTestHost.start(
+      tester,
+      configure(
+        CoreTestHost.configuration(microApps: [accounts, TransfersSample()]),
+      ),
+      printed: console,
+    );
+    telemetry.clear();
+    await body();
+    await tester.pumpAndSettle();
+  }, zoneValues: {CoreTelemetryLog.sinkKey: telemetry.add});
+
+  List<String> tagged(String tag) => [
+    for (final record in telemetry)
+      if (record.startsWith(tag)) record,
+  ];
+}
+
 void main() {
+  group("Given a running Core with the telemetry defaults", () {
+    late _Run run;
+    late CoreAnalytics analytics;
+    late CoreCrashReporter crashReporter;
+    late CoreAppLogger logger;
+    late CoreFeatureFlags flags;
+
+    setUp(() {
+      run = _Run();
+      analytics = CoreAnalytics();
+      crashReporter = CoreCrashReporter();
+      logger = CoreAppLogger();
+      flags = CoreFeatureFlags();
+    });
+
+    CoreConfiguration withDefaults(CoreConfiguration configuration) =>
+        configuration.copyWith(
+          analytics: analytics,
+          crashReporter: crashReporter,
+          logger: logger,
+          featureFlags: flags,
+        );
+
+    testWidgets('When a micro app sends an event and a screen view, '
+        'Then each logs one analytics record and one events item, with '
+        'every property', (tester) async {
+      // Given
+      final events = <CoreAnalyticsEvent>[];
+      analytics.events.listen(events.add);
+
+      // When
+      await run.start(
+        tester,
+        configure: withDefaults,
+        body: () async {
+          await run.accounts.logEvent();
+          await run.accounts.logScreenView();
+        },
+      );
+
+      // Then
+      expect(run.tagged('[analytics]'), [
+        '[analytics] accounts sent event accounts_opened {source: home}',
+        '[analytics] accounts sent screen accounts_list',
+      ]);
+      expect(
+        [for (final event in events) event.name],
+        ['accounts_opened', 'accounts_list'],
+      );
+      expect(
+        [for (final event in events) event.properties],
+        [
+          {'source': 'home', CoreTelemetryKeys.microAppId: 'accounts'},
+          {CoreTelemetryKeys.microAppId: 'accounts'},
+        ],
+      );
+    });
+
+    testWidgets('When a micro app reports a handled error, '
+        'Then one crash record shows the type, the message, the reason, '
+        'the context, and up to five frames', (tester) async {
+      // Given
+      final reports = <CoreCrashReport>[];
+      crashReporter.reports.listen(reports.add);
+
+      // When
+      await run.start(
+        tester,
+        configure: withDefaults,
+        body: () => run.accounts.reportError(StateError('balance missing')),
+      );
+
+      // Then
+      final lines = run.tagged('[crash]').single.split('\n');
+      expect(
+        lines.first,
+        '[crash] accounts sent Bad state: balance missing | reason: balance '
+        'refresh failed | context: {accountCount: 2}',
+      );
+      expect(lines.skip(1).length, inInclusiveRange(1, 5));
+      expect(reports, hasLength(1));
+    });
+
+    testWidgets('When a micro app logs at every level, '
+        'Then each entry logs one record', (tester) async {
+      // When
+      await run.start(
+        tester,
+        configure: withDefaults,
+        body: () async {
+          run.accounts.context.logger
+            ..debug('starting')
+            ..info('loaded')
+            ..warning('slow')
+            ..error('failed');
+        },
+      );
+
+      // Then
+      expect(run.tagged('[log]'), [
+        '[log] accounts sent debug starting',
+        '[log] accounts sent info loaded',
+        '[log] accounts sent warning slow',
+        '[log] accounts sent error failed',
+      ]);
+    });
+
+    testWidgets('When a flag is read twice without a value, then set, '
+        'Then one fallback record and one change record are logged', (
+      tester,
+    ) async {
+      // When
+      await run.start(
+        tester,
+        configure: withDefaults,
+        body: () async {
+          run.accounts
+            ..readFlag()
+            ..readFlag();
+          flags.set(AccountsSample.newDashboard.key, true);
+        },
+      );
+
+      // Then
+      expect(run.tagged('[flags]'), [
+        '[flags] host received accounts.new_dashboard fell back to default '
+            'false',
+        '[flags] host received accounts.new_dashboard: unset -> true',
+      ]);
+    });
+
+    testWidgets('When the micro apps make telemetry calls, '
+        "Then Core's console logs none of them, so each is logged once", (
+      tester,
+    ) async {
+      // When
+      await run.start(
+        tester,
+        configure: withDefaults,
+        body: () async {
+          await run.accounts.logEvent();
+          await run.accounts.reportError(StateError('x'));
+          run.accounts.logInfo('opened');
+        },
+      );
+
+      // Then
+      expect(run.telemetry, hasLength(3));
+      expect(
+        run.console.where((record) => _telemetryTags.any(record.startsWith)),
+        isEmpty,
+      );
+    });
+  });
+
+  group("Given a running Core with the host's recording implementations", () {
+    testWidgets('When the micro apps make telemetry calls, '
+        'Then the implementations get them and Core logs no telemetry '
+        'record', (tester) async {
+      // Given
+      final run = _Run();
+      final recording = RecordingTelemetry();
+
+      // When
+      await run.start(
+        tester,
+        configure: recording.applyTo,
+        body: () async {
+          await run.accounts.logEvent();
+          await run.accounts.reportError(StateError('x'));
+          run.accounts
+            ..logInfo('opened')
+            ..readFlag();
+        },
+      );
+
+      // Then
+      expect(run.telemetry, isEmpty);
+      expect(
+        run.console.where((record) => _telemetryTags.any(record.startsWith)),
+        isEmpty,
+      );
+      expect(recording.analytics.calls, hasLength(1));
+      expect(recording.crashReporter.calls, hasLength(1));
+      expect([
+        for (final call in recording.logger.calls)
+          if (call.arguments['message'] == 'opened') call,
+      ], hasLength(1));
+    });
+  });
+
   group("Given Core's analytics behind a micro app's analytics", () {
     late CoreAnalytics inner;
     late Analytics analytics;

@@ -14,9 +14,11 @@ import '../implementations/api/core_api_transport.dart';
 import '../implementations/app_info/core_platform_app_info.dart';
 import '../implementations/inter_module/core_inter_module_facade.dart';
 import '../implementations/inter_module/core_inter_module_registry.dart';
+import '../implementations/inter_module/core_inter_module_stub_endpoint.dart';
 import '../implementations/permissions/core_platform_device_permissions.dart';
 import '../implementations/routing/core_navigator.dart';
 import '../implementations/routing/core_router_builder.dart';
+import '../implementations/routing/sign_in_guard.dart';
 import '../implementations/session/core_session_context.dart';
 import '../implementations/storage/core_platform_key_value_store.dart';
 import '../implementations/storage/core_platform_secure_key_value_store.dart';
@@ -120,12 +122,16 @@ final class CoreStartup implements CoreRuntime {
       isReleaseBuild: isReleaseBuild,
       consoleSink: consoleSink,
     );
-    return CoreGuardedZone.run(() async {
-      startup._zone = Zone.current;
-      WidgetsFlutterBinding.ensureInitialized();
-      await startup._start();
-      return startup;
-    }, onUncaught: startup._onUncaught);
+    return CoreGuardedZone.run(
+      () async {
+        startup._zone = Zone.current;
+        WidgetsFlutterBinding.ensureInitialized();
+        await startup._start();
+        return startup;
+      },
+      onUncaught: startup._onUncaught,
+      dropsPrints: !startup.console.isOn,
+    );
   }
 
   Future<void> _start() async {
@@ -235,6 +241,8 @@ final class _CoreAttempt {
   InjectorInstance? _instance;
   ModularAppContainer? _container;
   GoRouter? _router;
+  CoreRouterNavigation? _navigation;
+  CoreSignInGuard? _signInGuard;
   bool _tornDown = false;
   Object? _initializeError;
 
@@ -246,10 +254,7 @@ final class _CoreAttempt {
   CoreTelemetry get telemetry => startup.telemetry;
 
   /// Optional pattern of the route on top, once the router exists.
-  String? get routePattern {
-    final router = _router;
-    return router == null ? null : CoreRouterNavigation(router).topRoutePattern;
-  }
+  String? get routePattern => _navigation?.topRoutePattern;
 
   /// Returns the id of the micro app that declares [routePattern], or `null`
   /// for a host route.
@@ -272,6 +277,9 @@ final class _CoreAttempt {
       onWarning: startup.warn,
     );
     _instance = Injector.init(injector);
+    // The console goes in first, so every facade, navigator, store, and
+    // permissions wrapper built from here on logs to this bootstrap.
+    injector.registerCoreService(startup.console);
     final staged = _stage();
     final keyValueStore =
         staged.get<KeyValueStore>() ?? CorePlatformKeyValueStore();
@@ -301,6 +309,7 @@ final class _CoreAttempt {
       callTimeout: values.callTimeout,
       apiHeaders: configuration.apiHeaders,
       interceptors: configuration.apiInterceptors,
+      console: startup.console,
       onWarning: (message) => startup.console.emit(
         CoreConsoleLine(
           tag: CoreConsoleTag.network,
@@ -313,8 +322,19 @@ final class _CoreAttempt {
     // export, so no micro app can name them, and no reset or override
     // removes them. The capabilities are grouped in CoreServices, because
     // an unnamed capability type would be readable by every micro app.
+    final registry = CoreInterModuleRegistry(
+      owners: {
+        for (final microApp in configuration.microApps) ...{
+          for (final provider in microApp.dataEndpoints)
+            (EndpointType.data, provider.endpoint.url): microApp.id,
+          for (final provider in microApp.widgetEndpoints)
+            (EndpointType.widget, provider.endpoint.url): microApp.id,
+        },
+      },
+      stubs: {for (final stub in configuration.stubs) (stub.type, stub.url)},
+    );
     injector
-      ..registerCoreService(CoreInterModuleRegistry())
+      ..registerCoreService(registry)
       ..registerCoreService(requestSender)
       ..registerCoreService(
         CoreServices(
@@ -351,8 +371,16 @@ final class _CoreAttempt {
         routes: host.routes,
         localizationsDelegates: host.localizationsDelegates,
         storedKeys: {...host.storedKeys, ...CoreStoredKeys.all},
-        dataEndpoints: host.dataEndpoints,
-        widgetEndpoints: host.widgetEndpoints,
+        // Stubs are host endpoints, so they follow the same dispatch rules,
+        // and one at an included micro app's address is a duplicate.
+        dataEndpoints: [
+          ...host.dataEndpoints,
+          ...configuration.stubs.whereType<CoreInterModuleStubDataEndpoint>(),
+        ],
+        widgetEndpoints: [
+          ...host.widgetEndpoints,
+          ...configuration.stubs.whereType<CoreInterModuleStubWidgetEndpoint>(),
+        ],
       ),
     );
     await container.bootstrap(
@@ -360,13 +388,28 @@ final class _CoreAttempt {
       contextFor: factory.contextFor,
     );
 
+    // Step 9: registration ends, so a 404 always means the micro app isn't
+    // in this build.
+    registry.close();
+
     // Step 10: router, app, summary.
+    final signInPath = configuration.signInPath;
+    final guard = _signInGuard = signInPath == null
+        ? null
+        : CoreSignInGuard(
+            session: session,
+            signInPath: signInPath,
+            initialLocation: configuration.initialLocation,
+            requiresAuthentication: container.requiresAuthentication,
+            returnToRequestedLocation: configuration.returnToRequestedLocation,
+          );
     final router = _router = CoreRouterBuilder.build(
       routes: container.routes,
       initialLocation: configuration.initialLocation,
       notFoundBuilder: configuration.notFoundBuilder,
+      redirect: guard?.redirect,
     );
-    injector.registerCoreService(CoreRouterNavigation(router));
+    injector.registerCoreService(_navigation = CoreRouterNavigation(router));
     app = CoreApp(
       router: router,
       stateAdapter: configuration.stateAdapter,
@@ -464,7 +507,9 @@ final class _CoreAttempt {
         );
       }
     }
+    await _guard(() async => _signInGuard?.dispose());
     await _guard(() async => _session?.dispose());
+    _navigation?.dispose();
     _router?.dispose();
     _transport?.close();
     // The micro apps are disposed: empty Injector.I and remove every
