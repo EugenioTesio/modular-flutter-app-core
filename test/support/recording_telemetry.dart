@@ -49,6 +49,7 @@ final class RecordingCrashReporter implements CrashReporter {
   }) async => calls.add(
     RecordedCall('recordError', {
       'error': error,
+      'stackTrace': stackTrace,
       'reason': reason,
       'context': context,
     }),

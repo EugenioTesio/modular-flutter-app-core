@@ -26,6 +26,8 @@ import '../implementations/storage/core_platform_key_value_store.dart';
 import '../implementations/storage/core_platform_secure_key_value_store.dart';
 import '../implementations/storage/install_marker.dart';
 import '../implementations/telemetry/core_telemetry_keys.dart';
+import '../implementations/telemetry/error_capture.dart';
+import '../implementations/telemetry/micro_app_telemetry.dart';
 import '../injection/injector_impl.dart';
 import 'core_app.dart';
 import 'core_configuration.dart';
@@ -42,8 +44,8 @@ import 'core_telemetry.dart';
 
 /// Startup sequence of one Core, and the [CoreRuntime] that tears it down.
 ///
-/// Built-in: [CoreStartup.run] creates the guarded zone, then runs the
-/// startup steps in order: checks, the injector and the host's overrides,
+/// Built-in: [CoreStartup.run] creates the guarded zone and installs the
+/// error hooks, then runs the startup steps in order: checks, the injector and the host's overrides,
 /// app information, the session, the shared services, the container's
 /// bootstrap, the router, the summary, and the runner. Each attempt
 /// initializes its own [InjectorImpl] as `Injector.I` and disposes it at
@@ -66,7 +68,12 @@ final class CoreStartup implements CoreRuntime {
          sink: consoleSink,
        ),
        telemetry = CoreTelemetry(configuration),
-       _brand = ValueNotifier(DsBrand.whiteLabel);
+       _brand = ValueNotifier(DsBrand.whiteLabel) {
+    errorCapture = CoreErrorCapture(
+      onUncaught: _onUncaught,
+      presentsFrameworkErrors: console.isOn,
+    );
+  }
 
   /// Delay after which a still-running `initialize` is named in a warning.
   static const slowInitializeAfter = Duration(seconds: 10);
@@ -89,6 +96,10 @@ final class CoreStartup implements CoreRuntime {
   /// Analytics, crash reporting, logging, and feature flags of this
   /// bootstrap.
   final CoreTelemetry telemetry;
+
+  /// Error hooks of this bootstrap, installed in the first startup step and
+  /// released when the runtime is disposed.
+  late final CoreErrorCapture errorCapture;
 
   final ValueNotifier<DsBrand> _brand;
   late final Zone _zone;
@@ -129,10 +140,11 @@ final class CoreStartup implements CoreRuntime {
       () async {
         startup._zone = Zone.current;
         WidgetsFlutterBinding.ensureInitialized();
+        startup.errorCapture.install();
         await startup._start();
         return startup;
       },
-      onUncaught: startup._onUncaught,
+      onUncaught: startup.errorCapture.report,
       dropsPrints: !startup.console.isOn,
     );
   }
@@ -181,13 +193,15 @@ final class CoreStartup implements CoreRuntime {
     _zone.run(_start);
   }
 
+  /// Hands an uncaught error, already scrubbed, to the crash reporter in
+  /// use, with the route on top and the micro app that declares it.
   void _onUncaught(Object error, StackTrace stackTrace) {
     final route = _attempt?.routePattern;
     final owner = route == null ? null : _attempt?.microAppIdOf(route);
     unawaited(
       telemetry.crashReporter
           .recordError(
-            CoreQuotedInputScrubber.scrub(error, stackTrace),
+            error,
             stackTrace,
             reason: CoreTelemetryKeys.uncaughtReason,
             context: {
@@ -216,6 +230,7 @@ final class CoreStartup implements CoreRuntime {
     if (_state == CoreRuntimeState.disposed) return;
     _state = CoreRuntimeState.disposed;
     await _attempt?.tearDown();
+    errorCapture.dispose();
     _brand.dispose();
   }
 
@@ -282,7 +297,11 @@ final class _CoreAttempt {
     _instance = Injector.init(injector);
     // The console goes in first, so every facade, navigator, store, and
     // permissions wrapper built from here on logs to this bootstrap.
-    injector.registerCoreService(startup.console);
+    injector
+      ..registerCoreService(startup.console)
+      ..registerCoreService(
+        MicroAppTelemetryWarnings(console: startup.console),
+      );
     final staged = _stage();
     final keyValueStore =
         staged.get<KeyValueStore>() ?? CorePlatformKeyValueStore();

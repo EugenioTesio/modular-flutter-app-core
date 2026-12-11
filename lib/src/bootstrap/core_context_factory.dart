@@ -53,6 +53,7 @@ final class CoreContextFactory {
   MicroAppContext contextFor(MicroApp microApp) {
     final services = Injector.I.get<CoreServices>()!;
     final console = Injector.I.get<CoreConsole>();
+    final warnings = Injector.I.get<MicroAppTelemetryWarnings>();
     final id = microApp.id;
     final declaredKeys = microApp.storedKeys;
     T? replaced<T extends Object>() =>
@@ -65,17 +66,21 @@ final class CoreContextFactory {
       analytics: MicroAppAnalytics(
         inner: replaced<Analytics>() ?? services.analytics,
         microAppId: id,
+        warnings: warnings,
       ),
       crashReporter: MicroAppCrashReporter(
         inner: replaced<CrashReporter>() ?? services.crashReporter,
         microAppId: id,
+        warnings: warnings,
       ),
       logger: MicroAppLogger(
         inner: replaced<AppLogger>() ?? services.logger,
         microAppId: id,
+        warnings: warnings,
       ),
       featureFlags: MicroAppFeatureFlags(
         inner: replaced<FeatureFlags>() ?? services.featureFlags,
+        warnings: warnings,
       ),
       keyValueStore: CoreScopedKeyValueStore(
         backing: replaced<KeyValueStore>() ?? services.keyValueStore,
