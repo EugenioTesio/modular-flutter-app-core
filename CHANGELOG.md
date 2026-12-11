@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to Core. The package follows
+[semantic versioning](https://semver.org): below 1.0.0, a breaking change
+bumps the minor version. Releases are git tags `vX.Y.Z`.
+
+Each entry names the Foundations release that Core implements. Moving to a
+breaking Foundations release makes the Core release breaking too.
+
+## 0.1.0
+
+The first release.
+
+**Implements** Foundations **0.5.0**, pinned by the git tag `v0.5.0` of
+[`modular-flutter-app-foundations`](https://github.com/EugenioTesio/modular-flutter-app-foundations),
+which delivers `design_system` 0.4.0 and `switchable_state` 0.2.0.
+
+- **One bootstrap** for the App Shell and every micro app's example:
+  `CoreBootstrap.run` with a `CoreConfiguration`, returning a `CoreRuntime`
+  that tears everything down in reverse order. Wiring mistakes stop startup
+  with one `CoreStartupException` that names every problem, and the host's
+  startup exception screen offers a retry.
+- **Dependency injection**: Core initializes `InjectorImpl`, over get_it, as
+  Foundations' `Injector.I`, and registers each micro app's context and its
+  12 capabilities under the micro app's id. `CoreHostType` locks those
+  registrations in the App Shell and lets an example override them.
+- **Cross-cutting concerns**: `CoreAnalytics`, `CoreCrashReporter`,
+  `CoreAppLogger`, and `CoreFeatureFlags` are the defaults, logging each call
+  through `dart:developer` and publishing it on a stream. A host passes its
+  own implementations of the Foundations contracts instead. Every call
+  carries `micro_app_id`, and a failing implementation never fails a micro
+  app's call.
+- **Error capture**: framework, platform dispatcher, isolate, and zone errors
+  reach the crash reporter once, with quoted input removed, the route, and
+  the micro app.
+- **Console**: one masked record per event, tagged and naming its micro app,
+  with library printing turned off; nothing in a release build of
+  production.
+- **API client** over dio: environment base addresses, `CoreApiHeader`s,
+  `CoreApiInterceptor`s, timeouts, and exception types. Core attaches no
+  token.
+- **Inter-module communication**: endpoint registration that closes after
+  startup, payload checks, traces, and the stubs
+  `CoreInterModuleStubDataEndpoint` and `CoreInterModuleStubWidgetEndpoint`.
+- **Router and navigator** over go_router: micro app and host routes, deep
+  links, the sign-in guard, and results returned on pop.
+- **Session**: each micro app's `SessionContext`, built from the host's
+  `Stream<SessionState>`, identity only.
+- **Storage, permissions, and app information**: scoped general and secure
+  stores limited to each micro app's declared keys, a secure-store wipe after
+  a reinstall, device permissions over permission_handler and geolocator,
+  the `DevicePermissionsStandIn`, and app information over
+  package_info_plus.
