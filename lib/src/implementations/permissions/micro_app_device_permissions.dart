@@ -2,6 +2,7 @@ import 'package:foundations/foundations.dart';
 
 import '../../console/core_console.dart';
 import '../../console/core_console_line.dart';
+import 'device_permissions_stand_in.dart';
 
 /// [DevicePermissions] of one micro app, over the implementation in use,
 /// that logs each call.
@@ -70,6 +71,7 @@ final class MicroAppDevicePermissions implements DevicePermissions {
         owner: owner,
         direction: CoreConsoleDirection.received,
         details: '$call $permission -> ${result.name}',
+        marks: [if (inner is DevicePermissionsStandIn) CoreConsoleMark.standIn],
       ),
     );
     return result;

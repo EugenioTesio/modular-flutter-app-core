@@ -22,6 +22,7 @@ export 'src/exceptions/core_invalid_endpoint_payload_exception.dart';
 export 'src/implementations/api/core_api_interceptor.dart';
 export 'src/implementations/api/core_api_header.dart';
 export 'src/implementations/inter_module/core_inter_module_stub_endpoint.dart';
+export 'src/implementations/permissions/device_permissions_stand_in.dart';
 export 'src/implementations/telemetry/core_analytics.dart';
 export 'src/implementations/telemetry/core_app_logger.dart';
 export 'src/implementations/telemetry/core_crash_reporter.dart';

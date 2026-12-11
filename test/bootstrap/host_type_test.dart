@@ -33,6 +33,12 @@ final class _FixedAppInfo implements AppInfo {
 final class _MemoryStore implements KeyValueStore {
   final Map<String, String> values = {};
 
+  // The values micro apps wrote, without the install id Core keeps.
+  Map<String, String> get microAppValues => {
+    for (final MapEntry(:key, :value) in values.entries)
+      if (key != 'core.install_id') key: value,
+  };
+
   @override
   Future<Result<String?, StorageException>> read(String key) async =>
       Ok(values[key]);
@@ -92,7 +98,7 @@ void main() {
         Injector.I.get<AppInfo>(instanceName: 'accounts'),
         same(accounts.context.appInfo),
       );
-      expect(store.values, {'accounts.last_viewed': 'a1'});
+      expect(store.microAppValues, {'accounts.last_viewed': 'a1'});
       expect(
         await CorePlatformKeyValueStore().read('accounts.last_viewed'),
         const Ok<String?, StorageException>(null),
@@ -134,7 +140,7 @@ void main() {
           key: 'transfers.draft',
         ),
       );
-      expect(store.values, isEmpty);
+      expect(store.microAppValues, isEmpty);
     });
   });
 

@@ -16,6 +16,7 @@ import '../implementations/inter_module/core_inter_module_facade.dart';
 import '../implementations/inter_module/core_inter_module_registry.dart';
 import '../implementations/inter_module/core_inter_module_stub_endpoint.dart';
 import '../implementations/permissions/core_platform_device_permissions.dart';
+import '../implementations/permissions/device_permissions_stand_in.dart';
 import '../implementations/routing/core_navigator.dart';
 import '../implementations/routing/core_router_builder.dart';
 import '../implementations/routing/sign_in_guard.dart';
@@ -23,6 +24,7 @@ import '../implementations/session/core_session_context.dart';
 import '../implementations/session/session_records.dart';
 import '../implementations/storage/core_platform_key_value_store.dart';
 import '../implementations/storage/core_platform_secure_key_value_store.dart';
+import '../implementations/storage/install_marker.dart';
 import '../implementations/telemetry/core_telemetry_keys.dart';
 import '../injection/injector_impl.dart';
 import 'core_app.dart';
@@ -293,8 +295,23 @@ final class _CoreAttempt {
           onWarning: startup.warn,
         );
 
-    // Step 4: the problems found in step 2.
-    if (problems.isNotEmpty) throw CoreStartupException(problems);
+    // Step 4: the problems found in step 2, and a permissions stand-in in
+    // production.
+    final allProblems = [
+      ...problems,
+      if (configuration.environment == AppInfoEnvironment.production &&
+          staged.get<DevicePermissions>() is DevicePermissionsStandIn)
+        const CoreStartupProblem(
+          type: CoreStartupProblemType.standInInProduction,
+          message: 'the production environment uses DevicePermissionsStandIn',
+        ),
+    ];
+    if (allProblems.isNotEmpty) throw CoreStartupException(allProblems);
+
+    // Step 5: the reinstall wipe, before any micro app initializes, and so
+    // before the auth micro app restores the session.
+    final secureKeyValueStore = CorePlatformSecureKeyValueStore();
+    await _checkInstall(keyValueStore, secureKeyValueStore);
 
     // Step 6: the session.
     final sessionRecords = CoreSessionRecords(
@@ -351,7 +368,7 @@ final class _CoreAttempt {
           featureFlags: telemetry.featureFlags,
           session: session,
           keyValueStore: keyValueStore,
-          secureKeyValueStore: CorePlatformSecureKeyValueStore(),
+          secureKeyValueStore: secureKeyValueStore,
           devicePermissions: const CorePlatformDevicePermissions(),
           appInfo: appInfo,
         ),
@@ -446,6 +463,34 @@ final class _CoreAttempt {
       notCollected: telemetry.notCollected,
       microAppIds: [for (final app in configuration.microApps) app.id],
       isReleaseBuild: startup.isReleaseBuild,
+    );
+  }
+
+  Future<void> _checkInstall(
+    KeyValueStore general,
+    CorePlatformSecureKeyValueStore secure,
+  ) async {
+    final outcome = await CoreInstallMarker(
+      general: general,
+      secure: secure,
+      deleteAllSecure: secure.deleteAll,
+    ).check();
+    final details = switch (outcome) {
+      CoreInstallCheck.kept => null,
+      CoreInstallCheck.wiped => 'secure wiped after install',
+      CoreInstallCheck.failed =>
+        'WARNING install check failed: the stores are unavailable',
+    };
+    if (details == null) return;
+    startup.console.emit(
+      CoreConsoleLine(
+        tag: CoreConsoleTag.storage,
+        owner: CoreConsoleLine.hostOwner,
+        direction: outcome == CoreInstallCheck.wiped
+            ? CoreConsoleDirection.sent
+            : null,
+        details: details,
+      ),
     );
   }
 

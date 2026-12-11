@@ -1,5 +1,6 @@
 import 'package:foundations/foundations.dart';
 
+import '../implementations/permissions/device_permissions_stand_in.dart';
 import '../console/core_console.dart';
 import '../console/core_console_line.dart';
 import 'core_configuration.dart';
@@ -72,7 +73,7 @@ abstract final class CoreStartupSummary {
             'session: $session',
             'storage: $storage',
             'device permissions: '
-                '${replaced(staged.get<DevicePermissions>(), 'platform')}',
+                '${staged.get<DevicePermissions>() is DevicePermissionsStandIn ? 'stand-in' : replaced(staged.get<DevicePermissions>(), 'platform')}',
             'app info: ${replaced(staged.get<AppInfo>(), 'platform')}',
           ].join(' | '),
           'micro apps: ${microAppIds.join(', ')}',
