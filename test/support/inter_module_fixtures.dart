@@ -105,7 +105,7 @@ final class InterModuleHost {
           .copyWith(
             stubs: stubs,
             host: ModularAppHost(
-              routes: [CoreTestHost.home],
+              routes: [CoreTestHost.home, CoreTestHost.signIn],
               dataEndpoints: const [ThrowingProvider('/host/v1/broken')],
             ),
           ),

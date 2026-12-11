@@ -5,6 +5,7 @@ import 'package:core/core.dart';
 import 'package:flutter/widgets.dart';
 import 'package:switchable_state_bloc/switchable_state_bloc.dart';
 
+import 'core_test_host.dart';
 import 'sample_micro_apps/accounts_sample.dart';
 import 'sample_micro_apps/transfers_sample.dart';
 
@@ -24,6 +25,9 @@ abstract final class SampleStartup {
         ),
       },
       stateAdapter: const CubitStateAdapter(),
+      host: ModularAppHost(routes: [CoreTestHost.signIn]),
+      sessionChanges: CoreTestHost.sessionOf(),
+      signInPath: CoreTestHost.signIn.path,
       initialLocation: '/accounts',
       notFoundBuilder: (context, location) =>
           SampleScreen(title: 'No screen at $location'),

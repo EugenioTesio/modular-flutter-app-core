@@ -20,6 +20,7 @@ import '../implementations/routing/core_navigator.dart';
 import '../implementations/routing/core_router_builder.dart';
 import '../implementations/routing/sign_in_guard.dart';
 import '../implementations/session/core_session_context.dart';
+import '../implementations/session/session_records.dart';
 import '../implementations/storage/core_platform_key_value_store.dart';
 import '../implementations/storage/core_platform_secure_key_value_store.dart';
 import '../implementations/telemetry/core_telemetry_keys.dart';
@@ -296,8 +297,14 @@ final class _CoreAttempt {
     if (problems.isNotEmpty) throw CoreStartupException(problems);
 
     // Step 6: the session.
+    final sessionRecords = CoreSessionRecords(
+      console: startup.console,
+      crashReporter: telemetry.crashReporter,
+    );
     final session = _session = CoreSessionContext(
       sessionChanges: configuration.sessionChanges,
+      onState: sessionRecords.onState,
+      onWarning: sessionRecords.warn,
     );
 
     // Step 7: shared services and the context factory.
@@ -391,6 +398,13 @@ final class _CoreAttempt {
     // Step 9: registration ends, so a 404 always means the micro app isn't
     // in this build.
     registry.close();
+    final signInProblems = CoreStartupChecks.signInProblemsOf(
+      container,
+      signInPath: configuration.signInPath,
+    );
+    if (signInProblems.isNotEmpty) {
+      throw CoreStartupException(signInProblems);
+    }
 
     // Step 10: router, app, summary.
     final signInPath = configuration.signInPath;
@@ -418,6 +432,11 @@ final class _CoreAttempt {
       supportedLocales: configuration.supportedLocales,
       appWrappers: configuration.appWrappers,
     );
+    // Before the first screen: wait for the session's first state, so every
+    // micro app reads it from the first screen.
+    if (configuration.sessionChanges != null) {
+      await _waitForFirstState(session, sessionRecords);
+    }
     CoreStartupSummary.print(
       console: startup.console,
       configuration: configuration,
@@ -428,6 +447,30 @@ final class _CoreAttempt {
       microAppIds: [for (final app in configuration.microApps) app.id],
       isReleaseBuild: startup.isReleaseBuild,
     );
+  }
+
+  /// How long startup waits for the session's first state.
+  static const firstStateWait = Duration(seconds: 5);
+
+  static Future<void> _waitForFirstState(
+    CoreSessionContext session,
+    CoreSessionRecords records,
+  ) async {
+    if (session.hasFirstState) return;
+    final arrived = Completer<void>();
+    final timer = Timer(firstStateWait, () {
+      if (!arrived.isCompleted) arrived.complete();
+    });
+    unawaited(
+      session.firstState.then((_) {
+        if (!arrived.isCompleted) arrived.complete();
+      }),
+    );
+    await arrived.future;
+    timer.cancel();
+    if (!session.hasFirstState) {
+      records.warn('no first state after 5 s, starting signed out');
+    }
   }
 
   /// Returns the injector that holds the host's overrides, never initialized

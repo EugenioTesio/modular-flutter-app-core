@@ -78,7 +78,7 @@ void main() {
         tester,
         CoreTestHost.configuration(microApps: [AccountsSample()]).copyWith(
           host: ModularAppHost(
-            routes: [CoreTestHost.home],
+            routes: [CoreTestHost.home, CoreTestHost.signIn],
             localizationsDelegates: const [delegate],
           ),
           supportedLocales: const [Locale('es'), Locale('en')],

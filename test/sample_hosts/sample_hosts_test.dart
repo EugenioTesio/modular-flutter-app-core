@@ -64,9 +64,12 @@ void main() {
       expect(telemetry.analytics.calls.last.arguments['properties'], {
         CoreTelemetryKeys.microAppId: 'accounts',
       });
-      expect(telemetry.crashReporter.calls.last.arguments['context'], {
-        CoreTelemetryKeys.microAppId: 'accounts',
-      });
+      expect(
+        telemetry.crashReporter.calls
+            .lastWhere((call) => call.method == 'recordError')
+            .arguments['context'],
+        {CoreTelemetryKeys.microAppId: 'accounts'},
+      );
       expect(telemetry.logger.calls.last.arguments['context'], {
         CoreTelemetryKeys.microAppId: 'accounts',
       });

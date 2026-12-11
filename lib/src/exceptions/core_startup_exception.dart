@@ -40,6 +40,9 @@ enum CoreStartupProblemType {
 
   /// Sign-in route that itself requires sign-in.
   signInRouteRequiresSignIn,
+
+  /// Route that requires sign-in, with no sign-in path to send users to.
+  signInPathMissing,
 }
 
 /// Value that describes one problem found in the configuration at startup.

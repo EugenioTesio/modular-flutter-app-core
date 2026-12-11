@@ -43,17 +43,41 @@ abstract final class CoreTestHost {
     builder: (context, parameters, body) => const SampleScreen(title: 'Home'),
   );
 
+  /// Host route at `/sign-in`, which needs no sign-in.
+  static final signIn = MicroAppRoute(
+    path: '/sign-in',
+    requiresAuthentication: false,
+    builder: (context, parameters, body) =>
+        const SampleScreen(title: 'Sign in'),
+  );
+
+  /// User that the default session stream signs in.
+  static const tester = Authenticated(UserIdentity(userId: 'tester'));
+
+  /// Returns a stream that publishes [state] and stays open.
+  ///
+  /// Parameters:
+  /// * [state] - The state to publish; defaults to [tester].
+  static Stream<SessionState> sessionOf([SessionState state = tester]) =>
+      Stream.multi((controller) => controller.add(state));
+
   /// Returns a configuration over [microApps], opening at [initialLocation],
-  /// for a micro app's example unless [hostType] says otherwise.
+  /// for a micro app's example unless [hostType] says otherwise. The user is
+  /// signed in as [tester] unless [withSession] is `false`, and sign-in is
+  /// at [signInPath].
   static CoreConfiguration configuration({
     required List<MicroApp> microApps,
     CoreHostType hostType = CoreHostType.example,
     String initialLocation = '/home',
     AppInfoEnvironment environment = AppInfoEnvironment.development,
+    bool withSession = true,
+    String? signInPath = '/sign-in',
   }) => CoreConfiguration(
     hostType: hostType,
     microApps: microApps,
-    host: ModularAppHost(routes: [home]),
+    host: ModularAppHost(routes: [home, signIn]),
+    sessionChanges: withSession ? sessionOf() : null,
+    signInPath: signInPath,
     environment: environment,
     environmentValues: {environment: CoreEnvironmentValues(baseUrl: baseUrl)},
     stateAdapter: const CubitStateAdapter(),

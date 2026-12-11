@@ -16,13 +16,6 @@ const _cancelled = Ok<NavigationResult, NavigationException>(RouteCancelled());
 const _ana = Authenticated(UserIdentity(userId: 'ana'));
 const _ben = Authenticated(UserIdentity(userId: 'ben'));
 
-/// Host route where the user signs in.
-final _signIn = MicroAppRoute(
-  path: '/sign-in',
-  requiresAuthentication: false,
-  builder: (context, parameters, body) => const SampleScreen(title: 'Sign in'),
-);
-
 /// Host route that needs sign-in, with a child that opts out but still
 /// needs sign-in through it.
 final _vault = MicroAppRoute(
@@ -64,7 +57,8 @@ final class _Host {
     bool returnToRequestedLocation = true,
   }) async {
     PlatformFakes.install();
-    final sessions = StreamController<SessionState>();
+    final sessions = StreamController<SessionState>()
+      ..add(const Unauthenticated());
     addTearDown(sessions.close);
     final accounts = AccountsSample();
     await CoreTestHost.start(
@@ -73,7 +67,9 @@ final class _Host {
         microApps: [accounts, TransfersSample()],
         initialLocation: initialLocation,
       ).copyWith(
-        host: ModularAppHost(routes: [CoreTestHost.home, _signIn, _vault]),
+        host: ModularAppHost(
+          routes: [CoreTestHost.home, CoreTestHost.signIn, _vault],
+        ),
         signInPath: '/sign-in',
         sessionChanges: sessions.stream,
         returnToRequestedLocation: returnToRequestedLocation,

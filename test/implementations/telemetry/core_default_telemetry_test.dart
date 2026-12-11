@@ -241,7 +241,10 @@ void main() {
         isEmpty,
       );
       expect(recording.analytics.calls, hasLength(1));
-      expect(recording.crashReporter.calls, hasLength(1));
+      expect([
+        for (final call in recording.crashReporter.calls)
+          if (call.method == 'recordError') call,
+      ], hasLength(1));
       expect([
         for (final call in recording.logger.calls)
           if (call.arguments['message'] == 'opened') call,

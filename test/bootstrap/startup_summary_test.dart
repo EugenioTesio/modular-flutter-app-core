@@ -34,7 +34,7 @@ void main() {
       expect(summary.single, '''
 [startup] host environment: development | host type: example
     analytics: CoreAnalytics | crash reporting: CoreCrashReporter | logging: CoreAppLogger | feature flags: CoreFeatureFlags (0 set)
-    api client: Core (https://dev.api.example.com, timeout 30 s) | session: none (signed out) | storage: platform | device permissions: platform | app info: platform
+    api client: Core (https://dev.api.example.com, timeout 30 s) | session: stream (sign-in /sign-in) | storage: platform | device permissions: platform | app info: platform
     micro apps: accounts, transfers''');
     });
 
@@ -103,7 +103,11 @@ void main() {
 
       // Then
       expect(
-        printed.first.split('\n')[1],
+        printed
+            .firstWhere(
+              (record) => record.startsWith('[startup] host environment:'),
+            )
+            .split('\n')[1],
         '    analytics: RecordingAnalytics | crash reporting: '
         'RecordingCrashReporter | logging: RecordingAppLogger | '
         'feature flags: RecordingFeatureFlags',

@@ -130,7 +130,9 @@ void main() {
 
       // Then
       expect(
-        host.records.first,
+        host.records.firstWhere(
+          (record) => record.startsWith('[startup] host environment:'),
+        ),
         contains(
           'stubs: data /accounts/v1/balances, data /accounts/v1/owner, '
           'widget /accounts/v1/summary-card',

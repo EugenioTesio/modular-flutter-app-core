@@ -101,7 +101,7 @@ final class CoreSignInGuard {
   Future<void> dispose() async {
     final subscription = _subscription;
     _subscription = null;
-    await subscription?.cancel();
+    unawaited(subscription?.cancel());
   }
 
   bool _isSignIn(String path) => path == Uri.parse(signInPath).path;
