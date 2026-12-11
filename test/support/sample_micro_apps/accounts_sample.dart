@@ -32,6 +32,42 @@ final class SampleScreen extends StatelessWidget {
   );
 }
 
+/// Screen a sample host shows when no route matches a location.
+final class SampleNotFoundScreen extends StatelessWidget {
+  /// Creates the screen for [location]; its signature matches
+  /// [CoreNotFoundBuilder], so a host passes the constructor itself.
+  const SampleNotFoundScreen(BuildContext context, this.location, {super.key});
+
+  /// Location that matched no route.
+  final Uri location;
+
+  @override
+  Widget build(BuildContext context) =>
+      SampleScreen(title: 'No screen at $location');
+}
+
+/// Screen a sample host shows when startup fails.
+final class SampleStartupExceptionScreen extends StatelessWidget {
+  /// Creates the screen for [details]; its signature matches
+  /// [CoreStartupExceptionBuilder], so a host passes the constructor itself.
+  const SampleStartupExceptionScreen(
+    BuildContext context,
+    this.details,
+    this.retry, {
+    super.key,
+  });
+
+  /// Optional details of the startup exception.
+  final String? details;
+
+  /// Starts again.
+  final VoidCallback retry;
+
+  @override
+  Widget build(BuildContext context) =>
+      SampleScreen(title: 'Startup failed: $details');
+}
+
 /// Screen that lets the user pick an account, and pops the choice.
 final class SampleAccountPicker extends StatelessWidget {
   /// Creates the picker over [navigator].

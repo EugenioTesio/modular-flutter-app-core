@@ -1,23 +1,24 @@
-// A micro app example's startup, with Core's default telemetry (quickstart V3).
-import 'dart:async';
-
+// A micro app example's startup (quickstart V3).
 import 'package:core/core.dart';
 import 'package:flutter/widgets.dart';
 import 'package:switchable_state_bloc/switchable_state_bloc.dart';
 
 import 'core_test_host.dart';
 import 'sample_micro_apps/accounts_sample.dart';
-import 'sample_micro_apps/transfers_sample.dart';
+import 'stand_ins.dart';
 
 abstract final class SampleStartup {
   static Future<CoreRuntime> run(
-    FutureOr<void> Function(Widget app) runner, {
-    List<MicroApp>? microApps,
+    Future<void> Function(Widget app) runner, {
+    required MicroApp microApp,
+    required SampleStandIns standIns,
   }) => CoreBootstrap.run(
     runner,
     configuration: CoreConfiguration(
       hostType: CoreHostType.example,
-      microApps: microApps ?? [AccountsSample(), TransfersSample()],
+      microApps: [microApp],
+      stubs: const [SampleStandIns.balancesStub],
+      overrides: SampleStandIns.overrides,
       environment: AppInfoEnvironment.development,
       environmentValues: {
         AppInfoEnvironment.development: CoreEnvironmentValues(
@@ -26,13 +27,11 @@ abstract final class SampleStartup {
       },
       stateAdapter: const CubitStateAdapter(),
       host: ModularAppHost(routes: [CoreTestHost.signIn]),
-      sessionChanges: CoreTestHost.sessionOf(),
+      sessionChanges: standIns.sessions.stream,
       signInPath: CoreTestHost.signIn.path,
-      initialLocation: '/accounts',
-      notFoundBuilder: (context, location) =>
-          SampleScreen(title: 'No screen at $location'),
-      startupExceptionBuilder: (context, details, retry) =>
-          SampleScreen(title: 'Startup failed: $details'),
+      initialLocation: '/transfers',
+      notFoundBuilder: SampleNotFoundScreen.new,
+      startupExceptionBuilder: SampleStartupExceptionScreen.new,
     ),
   );
 }

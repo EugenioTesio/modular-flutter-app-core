@@ -1,7 +1,24 @@
 /// @docImport 'core_bootstrap.dart';
 library;
 
-/// Stage of a [CoreRuntime].
+/// Value that names the stage a [CoreRuntime] is in.
+///
+/// Use this in a host's test, or in an example's debug screen, to check
+/// whether Core started, failed, or was torn down.
+///
+/// This is **not** the session: a running Core may have a signed-out user.
+///
+/// Built-in: Core moves the runtime from [starting] to [running] or
+/// [failed], back to [starting] on a retry, and to [disposed] once torn down.
+///
+/// Usage from a host's test:
+/// ```dart
+/// final runtime = await CoreBootstrap.run(
+///   tester.pumpWidget,
+///   configuration: configuration,
+/// );
+/// expect(runtime.state, CoreRuntimeState.running);
+/// ```
 enum CoreRuntimeState {
   /// Startup runs; the runner has nothing yet, so the native splash shows.
   starting,

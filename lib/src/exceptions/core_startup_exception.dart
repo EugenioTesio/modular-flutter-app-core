@@ -10,6 +10,15 @@ import 'package:flutter/foundation.dart';
 ///
 /// Built-in: Core checks the whole configuration in one pass and gives each
 /// problem found exactly one type.
+///
+/// Usage from a host's test:
+/// ```dart
+/// final exception = exceptions.single as CoreStartupException;
+/// expect(
+///   exception.problems.first.type,
+///   CoreStartupProblemType.stubInProduction,
+/// );
+/// ```
 enum CoreStartupProblemType {
   /// Configuration with no environment values for the chosen environment.
   missingEnvironmentValues,
