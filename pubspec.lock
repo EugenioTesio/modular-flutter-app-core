@@ -114,6 +114,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.2"
+  equatable:
+    dependency: transitive
+    description:
+      name: equatable
+      sha256: ea36e500cbf0ec18361deabca755434f73e42fe53c5130021c7e2d6b5ebe1702
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.0.0"
   fake_async:
     dependency: "direct dev"
     description:
@@ -250,11 +258,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "v0.5.0"
-      resolved-ref: "84274dd654c2e46258680e0636dbd20641b61c4d"
+      ref: "v0.6.0"
+      resolved-ref: cc80b41ea9d1e658dda89989c0282d1b6cbb88c9
       url: "https://github.com/EugenioTesio/modular-flutter-app-foundations.git"
     source: git
-    version: "0.5.0"
+    version: "0.6.0"
   geoclue:
     dependency: transitive
     description:
