@@ -7,6 +7,36 @@ bumps the minor version. Releases are git tags `vX.Y.Z`.
 Each entry names the Foundations release that Core implements. Moving to a
 breaking Foundations release makes the Core release breaking too.
 
+## 0.2.0
+
+**Implements** Foundations **0.6.0**, pinned by the git tag `v0.6.0` of
+[`modular-flutter-app-foundations`](https://github.com/EugenioTesio/modular-flutter-app-foundations),
+which delivers `design_system` 0.4.0, `switchable_state` 0.2.0, and
+`equatable` 3.0.0.
+
+### Added
+
+- `Equatable` and `EquatableConfig` reach hosts through
+  `package:core/core.dart`, which re-exports Foundations unchanged.
+
+### Changed
+
+- The Foundations pin moves from `v0.5.0` to `v0.6.0`. Core's own code does
+  not change.
+
+### Deprecated
+
+None.
+
+### Removed
+
+None.
+
+### Breaking
+
+None for Core's own API. A host that already depends on another `equatable`
+version must move to 3.0.0, or drop its own dependency and use the re-export.
+
 ## 0.1.0
 
 The first release.
