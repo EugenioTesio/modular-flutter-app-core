@@ -258,11 +258,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "v0.6.0"
-      resolved-ref: cc80b41ea9d1e658dda89989c0282d1b6cbb88c9
+      ref: "v0.7.0"
+      resolved-ref: c6ea9ff95b8a6a556da1a43cf667dbfa5dbefe33
       url: "https://github.com/EugenioTesio/modular-flutter-app-foundations.git"
     source: git
-    version: "0.6.0"
+    version: "0.7.0"
   geoclue:
     dependency: transitive
     description:
