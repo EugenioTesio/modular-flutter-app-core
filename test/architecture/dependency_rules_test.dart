@@ -80,7 +80,7 @@ void main() {
         git['url'],
         'https://github.com/EugenioTesio/modular-flutter-app-foundations.git',
       );
-      expect(git['ref'], 'v0.6.0');
+      expect(git['ref'], 'v0.7.0');
       expect(git['ref'] as String, matches(RegExp(r'^v\d+\.\d+\.\d+$')));
     });
 

@@ -26,13 +26,22 @@ const _secrets = [_accessToken, _refreshToken, _password, _pin];
 
 /// Interceptor that adds the access token, the way the auth micro app's
 /// interceptor does.
-final class _BearerInterceptor implements CoreApiInterceptor {
+final class _BearerInterceptor implements ApiCallInterceptor {
   const _BearerInterceptor();
 
   @override
-  Future<Result<void, ApiException>> onRequest(CoreApiCall call) async {
+  Future<void> onRequest(ApiCall call, ApiCallRequestHandler handler) async {
     call.headers['Authorization'] = 'Bearer $_accessToken';
-    return const Ok<void, ApiException>(null);
+    handler.next(call);
+  }
+
+  @override
+  Future<void> onError(
+    ApiCall call,
+    ApiException exception,
+    ApiCallErrorHandler handler,
+  ) async {
+    handler.next(exception);
   }
 }
 

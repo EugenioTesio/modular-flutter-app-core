@@ -7,31 +7,35 @@ import 'package:foundations/foundations.dart';
 
 import '../../console/core_console.dart';
 import '../../console/core_console_line.dart';
+import 'core_api_call_handlers.dart';
 import 'core_api_exception_classifier.dart';
-import 'core_api_interceptor.dart';
 import 'core_api_transport.dart';
 import 'core_api_header.dart';
 
 /// Sender that every call of Core's API client goes through, in order:
-/// validate, resolve, API headers, interceptors, send, classify, the 401
-/// rule, and the console records.
+/// validate, resolve, API headers, the interceptors' `onRequest`, send,
+/// classify, the interceptors' `onError` with at most one retry, and the
+/// console records.
 ///
 /// Built-in: Core creates one per bootstrap and shares it between the
 /// per-caller clients. It never throws: every outcome is an [ApiResponse] or
 /// an [ApiException].
 ///
-/// Each call logs a `network` request record and an outcome record that
-/// share a call id. Credential headers, API headers, headers an interceptor
-/// set, and credential body fields are masked, and long bodies are cut.
+/// Each call logs a `network` request record for each time it is sent, and
+/// one outcome record, all with the same call id. Credential headers, API
+/// headers, headers an interceptor set, and credential body fields are
+/// masked, and long bodies are cut.
 final class CoreApiRequestSender {
   /// Creates a request sender.
   ///
   /// Parameters:
   /// * [transport] - The transport that carries the calls.
   /// * [baseUrl] - The environment's base address.
-  /// * [callTimeout] - Time a whole call may take.
+  /// * [callTimeout] - Time each sending of a call may take, and the time
+  ///   the interceptors' `onError` may take after it.
   /// * [apiHeaders] - Optional headers the host adds to every call.
-  /// * [interceptors] - Optional interceptors the host runs before each call.
+  /// * [interceptors] - Optional interceptors the host runs around each
+  ///   call.
   /// * [onWarning] - Optional function that receives each warning, such as a
   ///   skipped API header; never given a header's value.
   /// * [console] - Optional console that receives the `network` records;
@@ -52,15 +56,16 @@ final class CoreApiRequestSender {
   /// Environment's base address; its path prefixes every call's path.
   final Uri baseUrl;
 
-  /// Time a whole call may take, from the first API header to the decoded
-  /// answer.
+  /// Time each sending of a call may take, from the first API header to the
+  /// decoded answer. The interceptors' `onError` gets the same time again
+  /// after a failure, and a retry starts a new sending.
   final Duration callTimeout;
 
   /// Headers the host adds to every call.
   final List<CoreApiHeader> apiHeaders;
 
-  /// Interceptors the host runs before each call, in list order.
-  final List<CoreApiInterceptor> interceptors;
+  /// Interceptors the host runs around each call, in list order.
+  final List<ApiCallInterceptor> interceptors;
 
   /// Optional function that receives each warning.
   final void Function(String message)? onWarning;
@@ -69,6 +74,14 @@ final class CoreApiRequestSender {
   final CoreConsole? console;
 
   static const _formContentType = 'application/x-www-form-urlencoded';
+
+  static const _unknown = Err<ApiResponse, ApiException>(
+    ApiException(type: ApiExceptionType.unknown),
+  );
+
+  static const _timeout = Err<ApiResponse, ApiException>(
+    ApiException(type: ApiExceptionType.timeout),
+  );
 
   static RegExp get _headerName => RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
   static RegExp get _headerValue => RegExp(r'^[\t\x20-\x7E\x80-\xFF]*$');
@@ -80,7 +93,8 @@ final class CoreApiRequestSender {
   /// * [owner] - Optional id of the calling micro app; `null` for the host.
   ///
   /// Returns `Ok` with the decoded response for a status from 200 to 399, or
-  /// `Err` with exactly one [ApiExceptionType]. Never throws.
+  /// with the response an interceptor resolved it with, or `Err` with
+  /// exactly one [ApiExceptionType]. Never throws.
   Future<Result<ApiResponse, ApiException>> send(
     ApiRequest request, {
     String? owner,
@@ -107,69 +121,113 @@ final class CoreApiRequestSender {
         return const Err(ApiException(type: ApiExceptionType.invalidRequest));
       }
       final uri = resolve(baseUrl, request);
-      final cancelToken = CancelToken();
-      return await _exchange(
-        request,
-        uri,
-        body.value,
-        owner,
-        cancelToken,
-        records,
-      ).timeout(
-        callTimeout,
-        onTimeout: () {
-          cancelToken.cancel();
-          return const Err(ApiException(type: ApiExceptionType.timeout));
-        },
-      );
+      var isRetry = false;
+      while (true) {
+        final attempt = _CoreApiAttempt(
+          ApiCall(
+            method: request.method,
+            uri: uri,
+            owner: owner,
+            isRetry: isRetry,
+            headers: request.headers,
+          ),
+        );
+        final result = await _timedAttempt(attempt, body.value, records);
+        if (result case Ok()) return result;
+        if (!attempt.sent) return result;
+        final exception = (result as Err<ApiResponse, ApiException>).exception;
+        final decision = await _onErrorChain(attempt.call, exception).timeout(
+          callTimeout,
+          onTimeout: () => const CoreApiCallErrorReject(
+            ApiException(type: ApiExceptionType.timeout),
+          ),
+        );
+        switch (decision) {
+          case CoreApiCallErrorRetry():
+            isRetry = true;
+          case CoreApiCallErrorResolve(:final response):
+            return Ok(response);
+          case CoreApiCallErrorNext(:final exception) ||
+              CoreApiCallErrorReject(:final exception):
+            return Err(exception);
+        }
+      }
     } on Object {
-      return const Err(ApiException(type: ApiExceptionType.unknown));
+      return _unknown;
     }
   }
 
-  Future<Result<ApiResponse, ApiException>> _exchange(
-    ApiRequest request,
-    Uri uri,
+  Future<Result<ApiResponse, ApiException>> _timedAttempt(
+    _CoreApiAttempt attempt,
     Object? body,
-    String? owner,
+    _CoreNetworkRecords records,
+  ) {
+    final cancelToken = CancelToken();
+    return _exchange(attempt, body, cancelToken, records).timeout(
+      callTimeout,
+      onTimeout: () {
+        attempt.abandoned = true;
+        cancelToken.cancel();
+        return _timeout;
+      },
+    );
+  }
+
+  Future<Result<ApiResponse, ApiException>> _exchange(
+    _CoreApiAttempt attempt,
+    Object? body,
     CancelToken cancelToken,
     _CoreNetworkRecords records,
   ) async {
-    final call = CoreApiCall(
-      method: request.method,
-      uri: uri,
-      owner: owner,
-      headers: request.headers,
-    );
+    var call = attempt.call;
     if (body is String && !call.headers.containsKey('content-type')) {
       call.headers['Content-Type'] = 'application/json';
     }
     await _applyApiHeaders(call);
     final beforeInterceptors = Map.of(call.headers);
     for (final interceptor in interceptors) {
-      final Result<void, ApiException> outcome;
+      final slot = CoreApiCallDecisionSlot<CoreApiCallRequestDecision>(
+        onIgnored: () => _warnIgnored(interceptor),
+      );
       try {
-        outcome = await interceptor.onRequest(call);
+        await interceptor.onRequest(call, CoreApiCallRequestHandler(slot));
       } on Object {
         onWarning?.call(
           'API interceptor ${interceptor.runtimeType} failed, call stopped',
         );
-        return const Err(ApiException(type: ApiExceptionType.unknown));
+        return _unknown;
       }
-      if (outcome case Err(:final exception)) return Err(exception);
+      switch (slot.close()) {
+        case null:
+          onWarning?.call(
+            'API interceptor ${interceptor.runtimeType} gave no decision, '
+            'call stopped',
+          );
+          return _unknown;
+        case CoreApiCallRequestNext(call: final next):
+          call = next;
+          attempt.call = next;
+        case CoreApiCallRequestResolve(:final response):
+          return Ok(response);
+        case CoreApiCallRequestReject(:final exception):
+          return Err(exception);
+      }
     }
+    if (attempt.abandoned) return _timeout;
     records.sent(
       call.headers,
       maskedNames: {
         for (final MapEntry(:key, :value) in call.headers.entries)
           if (beforeInterceptors[key] != value) key,
       },
+      isRetry: call.isRetry,
     );
+    attempt.sent = true;
     final CoreApiTransportAnswer answer;
     try {
       answer = await transport.send(
-        method: request.method,
-        uri: uri,
+        method: call.method,
+        uri: call.uri,
         headers: Map.of(call.headers),
         body: body,
         cancelToken: cancelToken,
@@ -180,7 +238,59 @@ final class CoreApiRequestSender {
     return classify(answer);
   }
 
-  Future<void> _applyApiHeaders(CoreApiCall call) async {
+  /// Runs every interceptor's `onError`, in list order, and returns the
+  /// decision that ends the chain: a retry, a response, or an exception.
+  Future<CoreApiCallErrorDecision> _onErrorChain(
+    ApiCall call,
+    ApiException exception,
+  ) async {
+    var current = exception;
+    for (final interceptor in interceptors) {
+      final slot = CoreApiCallDecisionSlot<CoreApiCallErrorDecision>(
+        onIgnored: () => _warnIgnored(interceptor),
+      );
+      try {
+        await interceptor.onError(call, current, CoreApiCallErrorHandler(slot));
+      } on Object {
+        onWarning?.call(
+          'API interceptor ${interceptor.runtimeType} failed, call stopped',
+        );
+        return const CoreApiCallErrorReject(
+          ApiException(type: ApiExceptionType.unknown),
+        );
+      }
+      final decision = slot.close();
+      switch (decision) {
+        case null:
+          onWarning?.call(
+            'API interceptor ${interceptor.runtimeType} gave no decision, '
+            'call stopped',
+          );
+          return const CoreApiCallErrorReject(
+            ApiException(type: ApiExceptionType.unknown),
+          );
+        case CoreApiCallErrorNext(:final exception):
+          current = exception;
+        case CoreApiCallErrorRetry() when call.isRetry:
+          onWarning?.call(
+            'API interceptor ${interceptor.runtimeType} asked for a second '
+            'retry, exception passed on',
+          );
+        case CoreApiCallErrorRetry() ||
+            CoreApiCallErrorResolve() ||
+            CoreApiCallErrorReject():
+          return decision;
+      }
+    }
+    return CoreApiCallErrorNext(current);
+  }
+
+  void _warnIgnored(ApiCallInterceptor interceptor) => onWarning?.call(
+    'API interceptor ${interceptor.runtimeType} gave a decision that was '
+    'ignored',
+  );
+
+  Future<void> _applyApiHeaders(ApiCall call) async {
     for (final header in apiHeaders) {
       String? value;
       try {
@@ -317,8 +427,24 @@ final class CoreApiRequestSender {
   }
 }
 
-/// The `network` records of one call: the request, logged once, and the
-/// outcome.
+/// One sending of a call: the call as the interceptors left it, and whether
+/// it went out.
+final class _CoreApiAttempt {
+  _CoreApiAttempt(this.call);
+
+  /// The call, replaced by each interceptor's `next`.
+  ApiCall call;
+
+  /// Whether the call went to the transport, so a failure goes through the
+  /// interceptors' `onError`.
+  bool sent = false;
+
+  /// Whether the call timed out before it was sent; it is then never sent.
+  bool abandoned = false;
+}
+
+/// The `network` records of one call: a request record for each time it is
+/// sent, and the outcome.
 final class _CoreNetworkRecords {
   _CoreNetworkRecords({
     required this.console,
@@ -334,11 +460,21 @@ final class _CoreNetworkRecords {
   final int? callId;
   final Stopwatch _stopwatch = Stopwatch()..start();
   bool _sent = false;
+  bool _retrySent = false;
 
-  /// Logs the request record, once, with [headers] as they are sent.
-  void sent(Map<String, String> headers, {Set<String> maskedNames = const {}}) {
-    if (_sent) return;
-    _sent = true;
+  /// Logs the request record, once per sending, with [headers] as they are
+  /// sent. A retry's record carries the `retry` mark.
+  void sent(
+    Map<String, String> headers, {
+    Set<String> maskedNames = const {},
+    bool isRetry = false,
+  }) {
+    if (isRetry ? _retrySent : _sent) return;
+    if (isRetry) {
+      _retrySent = true;
+    } else {
+      _sent = true;
+    }
     final details = StringBuffer(
       '${request.method.name.toUpperCase()} '
       '${request.path}',
@@ -356,7 +492,11 @@ final class _CoreNetworkRecords {
     if (request.body != null) {
       details.write(' body: ${CoreConsole.describeBody(request.body)}');
     }
-    _emit(CoreConsoleDirection.sent, details.toString());
+    _emit(
+      CoreConsoleDirection.sent,
+      details.toString(),
+      marks: [if (isRetry) CoreConsoleMark.retry],
+    );
   }
 
   /// Logs the outcome record, after the request record when the call
@@ -383,13 +523,18 @@ final class _CoreNetworkRecords {
       ? '<${body.length} bytes>'
       : CoreConsole.describeBody(body);
 
-  void _emit(CoreConsoleDirection direction, String details) => console?.emit(
+  void _emit(
+    CoreConsoleDirection direction,
+    String details, {
+    List<CoreConsoleMark> marks = const [],
+  }) => console?.emit(
     CoreConsoleLine(
       tag: CoreConsoleTag.network,
       owner: owner ?? CoreConsoleLine.hostOwner,
       callId: callId,
       direction: direction,
       details: details,
+      marks: marks,
     ),
   );
 }

@@ -62,7 +62,10 @@ enum CoreConsoleMark {
   standIn('stand-in'),
 
   /// Error that no code caught.
-  uncaught('uncaught');
+  uncaught('uncaught'),
+
+  /// Second sending of an API call, after an interceptor asked for a retry.
+  retry('retry');
 
   const CoreConsoleMark(this.label);
 
