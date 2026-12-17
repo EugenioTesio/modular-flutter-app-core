@@ -5,7 +5,7 @@ every contract that a host gives its micro apps, and provides the one bootstrap
 that starts both the App Shell and every micro app's example. Only hosts depend
 on Core. Micro app packages keep depending on Foundations alone.
 
-Core implements Foundations **0.6.0**. `package:core/core.dart` re-exports
+Core implements Foundations **0.7.0**. `package:core/core.dart` re-exports
 `package:foundations/foundations.dart` unchanged, so a host imports one
 library.
 
@@ -182,11 +182,32 @@ event is the session it restored, and names its sign-in screen in
 identity only, never a token. Routes that need sign-in send a signed-out user
 to `signInPath`, and back to where they were after sign-in.
 
-The auth micro app will own sign-in, sign-out, and the tokens. Its package,
-`core_kit`, re-exports Core and adds `CoreConfiguration(...).withAuth()`, which
-connects the auth micro app's stream, its sign-in path, and its API
-interceptor in one call. Hosts that need sign-in will use it. A host without
-a session stream runs signed out.
+The auth micro app owns sign-in, sign-out, and the tokens. `core_kit`, a
+package in this repository, re-exports Core and adds
+`CoreConfiguration(...).withAuth()`, which connects the auth micro app's
+stream, its sign-in path, and its API call interceptor in one call. Hosts that
+need sign-in will use it. A host without a session stream runs signed out.
+
+## API call interceptors
+
+`CoreConfiguration.apiInterceptors` takes Foundations' `ApiCallInterceptor`s.
+Core runs them, in list order, around every call of every micro app:
+
+1. `onRequest`, after the `CoreApiHeader`s and before sending. Each one calls
+   its handler's `next` to go on, `resolve` to answer without sending, or
+   `reject` to stop the call.
+2. `onError`, when a call that was sent fails: with a status error,
+   `noConnectivity`, `timeout`, `invalidResponse`, or `unknown`. Each one
+   calls `next` to pass the exception on, `resolve`, `reject`, or `retry`.
+   A retry sends the call once more as a new `ApiCall` with `isRetry` set,
+   through every `onRequest` again. A second retry passes the exception on.
+
+An interceptor that throws, or returns without calling its handler, stops the
+call with `unknown`, and Core warns with the interceptor's type only. Each
+sending of a call has the environment's `callTimeout`, and `onError` gets the
+same time again.
+Headers an interceptor sets show as `***` in the console. A retried sending
+gets its own request record, marked `(retry)`, under the same call id.
 
 ## Stand-ins and stubs
 

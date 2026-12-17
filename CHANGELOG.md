@@ -7,6 +7,51 @@ bumps the minor version. Releases are git tags `vX.Y.Z`.
 Each entry names the Foundations release that Core implements. Moving to a
 breaking Foundations release makes the Core release breaking too.
 
+## 0.3.0
+
+**Breaking.** **Implements** Foundations **0.7.0**, pinned by the git tag
+`v0.7.0` of
+[`modular-flutter-app-foundations`](https://github.com/EugenioTesio/modular-flutter-app-foundations),
+which delivers `design_system` 0.4.0, `switchable_state` 0.2.0, and
+`equatable` 3.0.0, and adds `ApiCallInterceptor`.
+
+### Added
+
+- API interceptors also run when a call fails. Core implements Foundations'
+  `ApiCallRequestHandler` and `ApiCallErrorHandler`: an interceptor's
+  `onRequest` can go on, resolve, or reject the call, and its `onError` can
+  pass the exception on, resolve, reject, or retry the call once.
+- A retried call gets its own `network` request record, marked `(retry)`,
+  under the same call id.
+
+### Changed
+
+- `CoreConfiguration.apiInterceptors` takes `List<ApiCallInterceptor>`.
+- `callTimeout` applies to each sending of a call, and the interceptors'
+  `onError` gets the same time again.
+- An interceptor that returns without calling its handler stops the call with
+  `unknown`, like one that throws. A second decision is ignored with a
+  warning.
+
+### Deprecated
+
+None.
+
+### Removed
+
+- `CoreApiInterceptor` and `CoreApiCall`, replaced by Foundations'
+  `ApiCallInterceptor` and `ApiCall`.
+
+### Breaking
+
+- Replace `implements CoreApiInterceptor` with `implements ApiCallInterceptor`,
+  and `CoreApiCall` with `ApiCall`.
+- In `onRequest(call, handler)`, call `handler.next(call)` where you returned
+  `Ok(null)`, and `handler.reject(exception)` where you returned
+  `Err(exception)`.
+- Add `onError(call, exception, handler)`; to keep the old behavior, call
+  `handler.next(exception)`.
+
 ## 0.2.0
 
 **Implements** Foundations **0.6.0**, pinned by the git tag `v0.6.0` of

@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:foundations/foundations.dart';
 
-import '../implementations/api/core_api_interceptor.dart';
 import '../implementations/api/core_api_header.dart';
 import '../implementations/inter_module/core_inter_module_stub_endpoint.dart';
 import '../implementations/telemetry/core_analytics.dart';
@@ -103,8 +102,10 @@ final class CoreConfiguration {
   ///   none.
   /// * [appWrappers] - Optional widgets put around every route, the first
   ///   outermost; defaults to none.
-  /// * [apiInterceptors] - Optional interceptors run before each API call,
-  ///   in order; defaults to none.
+  /// * [apiInterceptors] - Optional interceptors run around each API call,
+  ///   in order: before it is sent and when it fails; defaults to none.
+  ///   List the auth micro app's interceptor last, so its `Authorization`
+  ///   header wins.
   /// * [stateAdapter] - The adapter of the root state scope.
   /// * [brand] - Optional live brand; `null` means the white label.
   /// * [initialLocation] - Where the app opens.
@@ -191,8 +192,11 @@ final class CoreConfiguration {
   /// brand; the first is outermost.
   final List<TransitionBuilder> appWrappers;
 
-  /// Interceptors run before each API call, after the API headers.
-  final List<CoreApiInterceptor> apiInterceptors;
+  /// Interceptors run around each API call, in list order: their
+  /// [ApiCallInterceptor.onRequest] after the API headers and before
+  /// sending, and their [ApiCallInterceptor.onError] when a sent call fails,
+  /// with at most one retry per call.
+  final List<ApiCallInterceptor> apiInterceptors;
 
   /// Adapter of the root state scope.
   final StateAdapter stateAdapter;
@@ -237,7 +241,7 @@ final class CoreConfiguration {
     String? signInPath,
     List<CoreApiHeader>? apiHeaders,
     List<TransitionBuilder>? appWrappers,
-    List<CoreApiInterceptor>? apiInterceptors,
+    List<ApiCallInterceptor>? apiInterceptors,
     StateAdapter? stateAdapter,
     ValueListenable<DsBrand>? brand,
     String? initialLocation,

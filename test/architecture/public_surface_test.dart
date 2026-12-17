@@ -44,8 +44,6 @@ abstract final class PublicSurfaceReader {
     'CoreInterModuleStubWidgetEndpoint',
     // Backend calls.
     'CoreApiHeader',
-    'CoreApiInterceptor',
-    'CoreApiCall',
     // Inter-module errors.
     'CoreEndpointRegistrationClosedException',
     'CoreInvalidEndpointPayloadException',

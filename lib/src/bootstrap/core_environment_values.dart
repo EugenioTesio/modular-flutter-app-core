@@ -18,7 +18,9 @@ import 'package:foundations/foundations.dart';
 /// Rules:
 /// * [baseUrl] must be an absolute `http` or `https` address, or startup
 ///   stops. Its path is a prefix for every relative call path.
-/// * [callTimeout] applies to each network exchange separately.
+/// * [callTimeout] applies to each network exchange separately: each sending
+///   of a call, from the first API header to the decoded answer, and the API
+///   interceptors' `onError` after a failure. A retried call gets it again.
 ///
 /// Usage from a host:
 /// ```dart

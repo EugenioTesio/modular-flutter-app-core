@@ -24,11 +24,12 @@ final class ApiSenderHarness {
   /// Warnings, in order.
   final List<String> warnings;
 
-  /// Starts a server and a sender with [apiHeaders] and [interceptors], and
-  /// closes both when the test ends.
+  /// Starts a server and a sender with [apiHeaders], [interceptors], and
+  /// [callTimeout], and closes both when the test ends.
   static Future<ApiSenderHarness> start({
     List<CoreApiHeader> apiHeaders = const [],
-    List<CoreApiInterceptor> interceptors = const [],
+    List<ApiCallInterceptor> interceptors = const [],
+    Duration callTimeout = const Duration(seconds: 30),
   }) async {
     final server = await LoopbackServer.start();
     final transport = CoreApiTransport();
@@ -41,7 +42,7 @@ final class ApiSenderHarness {
     final sender = CoreApiRequestSender(
       transport: transport,
       baseUrl: server.baseUrl,
-      callTimeout: const Duration(seconds: 30),
+      callTimeout: callTimeout,
       apiHeaders: apiHeaders,
       interceptors: interceptors,
       console: CoreConsole(
