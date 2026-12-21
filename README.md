@@ -97,6 +97,40 @@ final session = stateAdapter.create<SessionState>(const Unauthenticated());
 
 No micro app can override or unregister it.
 
+## Android hosts
+
+Core requests device permissions through `permission_handler` 13. Its Android
+plugin, `permission_handler_android` 14, compiles against Android 37 and
+refuses an app that compiles against less. Flutter's default `compileSdk` is
+36. So every Android host of Core, the App Shell and each micro app's example
+alike, sets it in `android/app/build.gradle.kts`, in place of
+`compileSdk = flutter.compileSdkVersion`:
+
+```kotlin
+android {
+    // Core's permission_handler needs Android 37; Flutter's default is 36.
+    compileSdk = 37
+    // ...
+}
+```
+
+`minSdk` and `targetSdk` keep Flutter's defaults. `compileSdk` only sets
+the Android API the app compiles against, so the app behaves the same on
+every device.
+
+Without that line, the build stops at `:app:checkDebugAarMetadata` with
+"Dependency ':permission_handler_android' requires libraries and
+applications that depend on it to compile against version 37 or later".
+
+The Android Gradle plugin 9.1 warns that it was tested up to compile SDK 36,
+and the build still succeeds. To hide the warning, add
+`android.suppressUnsupportedCompileSdk=37` to `android/gradle.properties`.
+
+Every `permission_handler` release since 13.0.0 needs Android 37. Core stays
+on 13, because going back to 12 would drop the fixes in
+`permission_handler_android` 14, such as the right status for a permission
+the user reset to "Ask every time".
+
 ## Analytics, crash reporting, logging, and feature flags
 
 `CoreConfiguration` has four fields typed by the Foundations contracts:

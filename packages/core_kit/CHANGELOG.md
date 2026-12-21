@@ -8,7 +8,7 @@ repository.
 Each entry has the same sections, even when one is empty, and states the Core
 and auth micro app versions it builds on.
 
-## 0.1.0 - Unreleased
+## 0.1.0
 
 The first release. **Builds on** Core **0.4.0**, the one in the same commit,
 and the auth micro app **0.1.0**, pinned by the git tag `v0.1.0` of

@@ -7,6 +7,37 @@ bumps the minor version. Releases are git tags `vX.Y.Z`.
 Each entry names the Foundations release that Core implements. Moving to a
 breaking Foundations release makes the Core release breaking too.
 
+## Unreleased
+
+**Implements** Foundations **0.7.0**, like 0.4.0.
+
+### Added
+
+- The README's "Android hosts" section. An Android host of Core must compile
+  against Android 37: `permission_handler` 13 resolves
+  `permission_handler_android` 14, which refuses apps that compile against
+  less, and Flutter's default `compileSdk` is 36. In
+  `android/app/build.gradle.kts`, replace
+  `compileSdk = flutter.compileSdkVersion` with `compileSdk = 37`.
+  `minSdk` and `targetSdk` keep Flutter's defaults. This applies to every
+  Core release so far; Core's code does not change.
+
+### Changed
+
+None.
+
+### Deprecated
+
+None.
+
+### Removed
+
+None.
+
+### Breaking
+
+None.
+
 ## 0.4.0
 
 **Implements** Foundations **0.7.0**, pinned by the git tag `v0.7.0` of
