@@ -1,7 +1,7 @@
 name: core_kit
 description: >-
   Core, with the auth micro app wired into a host's configuration in one call.
-version: 0.1.0
+version: 0.1.1
 publish_to: none
 
 environment:
@@ -19,7 +19,7 @@ dependencies:
   auth_microapp:
     git:
       url: https://github.com/EugenioTesio/modular-flutter-app-auth-microapp.git
-      ref: v0.1.0
+      ref: v0.1.1
 
 dev_dependencies:
   flutter_test:

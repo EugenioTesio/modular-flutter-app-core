@@ -8,6 +8,34 @@ repository.
 Each entry has the same sections, even when one is empty, and states the Core
 and auth micro app versions it builds on.
 
+## 0.1.1
+
+**Builds on** Core **0.4.1**, the one in the same commit, and the auth micro
+app **0.1.1**, pinned by the git tag `v0.1.1` of
+[`modular-flutter-app-auth-microapp`](https://github.com/EugenioTesio/modular-flutter-app-auth-microapp).
+Compatible with 0.1.0: `.withAuth()` does not change.
+
+### Added
+
+None.
+
+### Changed
+
+- The "Sign in" button stays above the on-screen keyboard while a field has
+  focus, through `design_system` 0.4.1. The keyboard used to hide it.
+
+### Deprecated
+
+None.
+
+### Removed
+
+None.
+
+### Breaking
+
+None.
+
 ## 0.1.0
 
 The first release. **Builds on** Core **0.4.0**, the one in the same commit,

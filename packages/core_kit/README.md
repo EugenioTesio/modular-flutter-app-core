@@ -32,7 +32,7 @@ dependencies:
     git:
       url: https://github.com/EugenioTesio/modular-flutter-app-core.git
       path: packages/core_kit
-      ref: core_kit-v0.1.0
+      ref: core_kit-v0.1.1
 ```
 
 Don't keep a `core` dependency beside it. `core_kit` brings the Core of its own
