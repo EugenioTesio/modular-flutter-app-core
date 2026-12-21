@@ -9,6 +9,8 @@ analyzer:
     strict-raw-types: true
   exclude:
     - build/**
+    # Nested packages are analyzed on their own, with their own options.
+    - packages/**
 
 linter:
   rules:
