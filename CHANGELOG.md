@@ -7,6 +7,36 @@ bumps the minor version. Releases are git tags `vX.Y.Z`.
 Each entry names the Foundations release that Core implements. Moving to a
 breaking Foundations release makes the Core release breaking too.
 
+## 0.4.0
+
+**Implements** Foundations **0.7.0**, pinned by the git tag `v0.7.0` of
+[`modular-flutter-app-foundations`](https://github.com/EugenioTesio/modular-flutter-app-foundations).
+Compatible with 0.3.0.
+
+### Added
+
+- Core registers the host's `CoreConfiguration.stateAdapter` unnamed in
+  `Injector.I`, before any micro app initializes. A micro app that makes its
+  own state stores reads it with `Injector.I.get<StateAdapter>()`, so the
+  host no longer passes the adapter to it as well. No micro app can override
+  or unregister it, and a reset keeps it.
+
+### Changed
+
+None.
+
+### Deprecated
+
+None.
+
+### Removed
+
+None.
+
+### Breaking
+
+None.
+
 ## 0.3.0
 
 **Breaking.** **Implements** Foundations **0.7.0**, pinned by the git tag

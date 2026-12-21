@@ -106,7 +106,8 @@ final class CoreConfiguration {
   ///   in order: before it is sent and when it fails; defaults to none.
   ///   List the auth micro app's interceptor last, so its `Authorization`
   ///   header wins.
-  /// * [stateAdapter] - The adapter of the root state scope.
+  /// * [stateAdapter] - The adapter of the root state scope, which Core also
+  ///   registers in `Injector.I`.
   /// * [brand] - Optional live brand; `null` means the white label.
   /// * [initialLocation] - Where the app opens.
   /// * [supportedLocales] - Optional locales; defaults to English.
@@ -199,6 +200,14 @@ final class CoreConfiguration {
   final List<ApiCallInterceptor> apiInterceptors;
 
   /// Adapter of the root state scope.
+  ///
+  /// Core also registers it unnamed in `Injector.I` before any micro app
+  /// initializes, so a micro app makes its own state stores with the same
+  /// adapter, without the host passing it twice:
+  /// ```dart
+  /// final stateAdapter = Injector.I.get<StateAdapter>()!;
+  /// ```
+  /// No micro app can override or unregister it there.
   final StateAdapter stateAdapter;
 
   /// Optional live brand; a new value applies on the next frame.
