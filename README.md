@@ -193,11 +193,18 @@ event is the session it restored, and names its sign-in screen in
 identity only, never a token. Routes that need sign-in send a signed-out user
 to `signInPath`, and back to where they were after sign-in.
 
-The auth micro app owns sign-in, sign-out, and the tokens. `core_kit`, a
-package in this repository, re-exports Core and adds
-`CoreConfiguration(...).withAuth()`, which connects the auth micro app's
-stream, its sign-in path, and its API call interceptor in one call. Hosts that
-need sign-in will use it. A host without a session stream runs signed out.
+The auth micro app owns sign-in, sign-out, and the tokens. A host connects it
+with [`core_kit`](#sign-in-with-core_kit). A host without a session stream runs
+signed out.
+
+### Sign-in with `core_kit`
+
+[`core_kit`](packages/core_kit/README.md), a package in this repository, adds
+sign-in to a host with one call, `CoreConfiguration(...).withAuth()`. It
+connects the auth micro app's session stream, sign-in path, and API call
+interceptor, and re-exports Core. A host that needs sign-in depends on
+`core_kit` **in place of** `core`, by a `core_kit-vX.Y.Z` tag; the other hosts
+keep depending on `core`.
 
 ## API call interceptors
 
