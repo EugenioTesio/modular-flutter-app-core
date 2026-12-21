@@ -296,12 +296,13 @@ final class _CoreAttempt {
     );
     _instance = Injector.init(injector);
     // The console goes in first, so every facade, navigator, store, and
-    // permissions wrapper built from here on logs to this bootstrap.
+    // permissions wrapper built from here on logs to this bootstrap. The
+    // host's state adapter follows, unnamed, for the micro apps that make
+    // their own state stores.
     injector
       ..registerCoreService(startup.console)
-      ..registerCoreService(
-        MicroAppTelemetryWarnings(console: startup.console),
-      );
+      ..registerCoreService(MicroAppTelemetryWarnings(console: startup.console))
+      ..registerCoreService<StateAdapter>(configuration.stateAdapter);
     final staged = _stage();
     final keyValueStore =
         staged.get<KeyValueStore>() ?? CorePlatformKeyValueStore();

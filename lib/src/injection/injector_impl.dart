@@ -19,14 +19,14 @@ import '../implementations/storage/core_scoped_key_value_store.dart';
 /// type. Foundations only declares the contract and the access point; this
 /// is the implementation.
 ///
-/// This is **not** where Core keeps its own services: the request sender,
-/// the registry, the platform stores, and the telemetry live in a second,
-/// private get_it instance, so a micro app never reaches an unscoped
-/// service. It never uses `GetIt.I`.
+/// This is **not** `GetIt.I`, which it never uses, and it gives micro apps
+/// no unscoped service of Core's: Core's own services are types Core
+/// doesn't export, so a micro app can't name them.
 ///
 /// Built-in: the container registers each micro app's [MicroAppContext],
-/// and each of its [capabilityTypes], under the micro app's id. Core also
-/// uses one, never initialized as `Injector.I`, to stage
+/// and each of its [capabilityTypes], under the micro app's id. Core
+/// registers its own services, and the host's [StateAdapter], unnamed. Core
+/// also uses one, never initialized as `Injector.I`, to stage
 /// [CoreConfiguration.overrides].
 ///
 /// Rules:
@@ -46,12 +46,16 @@ import '../implementations/storage/core_scoped_key_value_store.dart';
 /// * A [KeyValueStore] or [SecureKeyValueStore] registered under a micro
 ///   app's id, alone or in a context, accepts only that micro app's
 ///   declared keys.
-/// * A *core service* is one of Core's own types, such as the request
-///   sender, that Core registers unnamed with [registerCoreService] so its
-///   per-micro-app wrappers read it from `Injector.I`. Core doesn't export
-///   these types, so a micro app can't name them. Overriding or
-///   unregistering one has no effect and logs a warning, with either host
-///   type.
+/// * A *core service* is what Core registers unnamed with
+///   [registerCoreService]:
+///   * Core's own types, such as the request sender, which its
+///     per-micro-app wrappers read from `Injector.I`. Core doesn't export
+///     them, so a micro app can't name them.
+///   * The host's [StateAdapter], [CoreConfiguration.stateAdapter], which a
+///     micro app reads to make its own state stores.
+///
+///   Overriding or unregistering one has no effect and logs a warning, with
+///   either host type.
 /// * [reset] removes only the micro apps' own registrations; every context,
 ///   capability, and core service stays. [close] removes everything.
 ///
@@ -130,8 +134,9 @@ final class InjectorImpl implements InjectorAbstraction {
   /// reset, override, or unregister can remove or replace.
   ///
   /// Parameters:
-  /// * [instance] - The service. Its type [T] must be one Core doesn't
-  ///   export, so no micro app can name it.
+  /// * [instance] - The service. Its type [T] is one Core doesn't export,
+  ///   so no micro app can name it, or [StateAdapter], which micro apps
+  ///   read.
   ///
   /// Replaces an earlier core service of the same type.
   void registerCoreService<T extends Object>(T instance) {

@@ -1,13 +1,17 @@
 // Feature: Each startup attempt initializes its own injector as Injector.I and
 // registers every micro app's context and capabilities under its id, the
-// same instances through both lookups. Disposing removes it, reset keeps
-// the contexts, and a second live bootstrap stops with an
+// same instances through both lookups, and the host's state adapter
+// unnamed, which no micro app can replace. Disposing removes it, reset
+// keeps the contexts, and a second live bootstrap stops with an
 // InjectorAlreadyInitializedException.
 import 'package:core/core.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:switchable_state_bloc/switchable_state_bloc.dart';
+import 'package:switchable_state_riverpod/switchable_state_riverpod.dart';
 
 import '../support/core_test_host.dart';
 import '../support/platform_fakes.dart';
+import '../support/sample_micro_apps/accounts_sample.dart';
 
 void main() {
   setUp(PlatformFakes.install);
@@ -130,4 +134,67 @@ void main() {
       );
     });
   });
+
+  group('Given a host whose state adapter is Riverpod', () {
+    const adapter = RiverpodStateAdapter();
+
+    testWidgets('When a micro app reads the state adapter from Injector.I in '
+        "its initialize, Then it gets the host's adapter", (tester) async {
+      // Given
+      final accounts = _AdapterReadingAccounts();
+
+      // When
+      await CoreTestHost.start(
+        tester,
+        CoreTestHost.configuration(microApps: [accounts])
+            .copyWith(stateAdapter: adapter),
+      );
+
+      // Then
+      expect(accounts.readInInitialize, same(adapter));
+      expect(Injector.I.get<StateAdapter>(), same(adapter));
+    });
+
+    testWidgets('When a micro app overrides, unregisters, and resets the '
+        "state adapter, Then Injector.I keeps the host's adapter", (
+      tester,
+    ) async {
+      // Given
+      final printed = <String>[];
+      await CoreTestHost.start(
+        tester,
+        CoreTestHost.configuration(microApps: [CoreTestHost.samples().$1])
+            .copyWith(stateAdapter: adapter),
+        printed: printed,
+      );
+
+      // When
+      Injector.I.registerSingleton<StateAdapter>(
+        const CubitStateAdapter(),
+        override: true,
+      );
+      await Injector.I.unregister<StateAdapter>();
+      await Injector.I.reset();
+
+      // Then
+      expect(Injector.I.get<StateAdapter>(), same(adapter));
+      expect(
+        printed.where((record) => record.contains('StateAdapter')),
+        hasLength(2),
+      );
+    });
+  });
+}
+
+/// Accounts sample that keeps the state adapter its `initialize` read from
+/// `Injector.I`.
+final class _AdapterReadingAccounts extends AccountsSample {
+  /// Adapter that `initialize` read.
+  StateAdapter? readInInitialize;
+
+  @override
+  Future<void> initialize() async {
+    await super.initialize();
+    readInInitialize = Injector.I.get<StateAdapter>();
+  }
 }

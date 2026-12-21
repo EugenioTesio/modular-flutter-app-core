@@ -86,6 +86,17 @@ there, depending on Foundations alone:
 final logger = Injector.I.get<AppLogger>(instanceName: TransfersMicroApp.id)!;
 ```
 
+Core also registers the host's state adapter there, unnamed, before any
+micro app initializes. A micro app that makes its own state stores reads it
+in `initialize`, so the host passes the adapter only to Core:
+
+```dart
+final stateAdapter = Injector.I.get<StateAdapter>()!;
+final session = stateAdapter.create<SessionState>(const Unauthenticated());
+```
+
+No micro app can override or unregister it.
+
 ## Analytics, crash reporting, logging, and feature flags
 
 `CoreConfiguration` has four fields typed by the Foundations contracts:
