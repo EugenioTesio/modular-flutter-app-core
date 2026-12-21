@@ -93,11 +93,11 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: "v0.4.0"
-      resolved-ref: "9ed73455518a318f621a55b4a2cb3a0f8cbe01e0"
+      ref: "v0.4.1"
+      resolved-ref: "67d30c46fc2ab0264966509d67e137899133df14"
       url: "https://github.com/EugenioTesio/modular-flutter-app-design-system.git"
     source: git
-    version: "0.4.0"
+    version: "0.4.1"
   dio:
     dependency: "direct main"
     description:
@@ -258,11 +258,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "v0.7.0"
-      resolved-ref: c6ea9ff95b8a6a556da1a43cf667dbfa5dbefe33
+      ref: "v0.7.1"
+      resolved-ref: f4bf6b54a47b00a0aa84b88bf084695aee767bdb
       url: "https://github.com/EugenioTesio/modular-flutter-app-foundations.git"
     source: git
-    version: "0.7.0"
+    version: "0.7.1"
   geoclue:
     dependency: transitive
     description:

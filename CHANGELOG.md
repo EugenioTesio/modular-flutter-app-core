@@ -7,9 +7,12 @@ bumps the minor version. Releases are git tags `vX.Y.Z`.
 Each entry names the Foundations release that Core implements. Moving to a
 breaking Foundations release makes the Core release breaking too.
 
-## Unreleased
+## 0.4.1
 
-**Implements** Foundations **0.7.0**, like 0.4.0.
+**Implements** Foundations **0.7.1**, pinned by the git tag `v0.7.1` of
+[`modular-flutter-app-foundations`](https://github.com/EugenioTesio/modular-flutter-app-foundations),
+which delivers `design_system` 0.4.1. Compatible with 0.4.0: Core's code does
+not change.
 
 ### Added
 
@@ -20,11 +23,12 @@ breaking Foundations release makes the Core release breaking too.
   `android/app/build.gradle.kts`, replace
   `compileSdk = flutter.compileSdkVersion` with `compileSdk = 37`.
   `minSdk` and `targetSdk` keep Flutter's defaults. This applies to every
-  Core release so far; Core's code does not change.
+  Core release so far.
 
 ### Changed
 
-None.
+- Pages built with `DsPageScaffold` keep their primary action above the
+  on-screen keyboard, through `design_system` 0.4.1.
 
 ### Deprecated
 
