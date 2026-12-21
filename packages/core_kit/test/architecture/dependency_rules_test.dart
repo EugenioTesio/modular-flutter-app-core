@@ -29,11 +29,11 @@ void main() {
     });
 
     test('When the auth micro app dependency is read, '
-        'Then it is pinned to the v0.1.0 tag', () {
+        'Then it is pinned to the v0.1.1 tag', () {
       // When
       final git = (dependencies['auth_microapp'] as YamlMap)['git'] as YamlMap;
       // Then
-      expect(git['ref'], 'v0.1.0');
+      expect(git['ref'], 'v0.1.1');
     });
   });
 }
