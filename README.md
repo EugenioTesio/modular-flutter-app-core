@@ -5,7 +5,7 @@ every contract that a host gives its micro apps, and provides the one bootstrap
 that starts both the App Shell and every micro app's example. Only hosts depend
 on Core. Micro app packages keep depending on Foundations alone.
 
-Core implements Foundations **0.7.0**. `package:core/core.dart` re-exports
+Core implements Foundations **0.7.1**. `package:core/core.dart` re-exports
 `package:foundations/foundations.dart` unchanged, so a host imports one
 library.
 
